@@ -401,14 +401,15 @@ type MessagePage struct {
 }
 
 // MessageSearchRequest searches the conversations of active bots. Query is plain text: a message matches when it has
-// every word of it; the last word may be unfinished.
+// every word of it or another form of the word; the last word may be unfinished.
 type MessageSearchRequest struct {
 	Query string `json:"query"`
 	BotID string `json:"botId,omitempty"` // empty = every active bot
 	Limit int    `json:"limit"`           // default 20, max 50
 }
 
-// MessageHit is a message that matches a search, best match first and the newest first among equals.
+// MessageHit is a message that matches a search: those with the last word as typed first, then the best match, then the
+// newest.
 type MessageHit struct {
 	BotID     string `json:"botId"`
 	MessageID string `json:"messageId"`

@@ -112,6 +112,99 @@ func TestSearchNeedsEveryWordAndMatchesWhileTyping(t *testing.T) {
 	}
 }
 
+func TestSearchShowsTheTextAroundTheMatch(t *testing.T) {
+	e := newEnv(t, nil)
+	b := e.bot("Ada")
+	filler := strings.Repeat(" Lorem ipsum dolor sit amet.", 12)
+	// Each message starts with a short word that is the beginning of the one searched for.
+	for word, opening := range map[string]string{
+		"tomorrow": "I went to the shop and back.",
+		"inbox":    "We are in the garden.",
+		"document": "Do it now.",
+		"order":    "This or that.",
+		"ask":      "Use it as a table.",
+		"one":      "It is on the phone, on and on.",
+	} {
+		m := e.say(b.ID, opening+filler+" Here is the "+word+" at last."+filler)
+		hits := e.search(MessageSearchRequest{Query: word})
+		if len(hits) != 1 || hits[0].MessageID != m.ID || !strings.Contains(hits[0].Snippet, "Here is the "+word+" at last.") {
+			t.Errorf("%q: %+v", word, hits)
+		}
+	}
+	// What stands before the match may be far longer than the snippet.
+	for name, before := range map[string]string{
+		"a table":       "| " + strings.Repeat("-", 200) + " |\n| ",
+		"hashes":        strings.Repeat(strings.Repeat("0a1b2c3d", 4)+" ", 8),
+		"one long word": strings.Repeat("é", 300) + "-",
+	} {
+		m := e.say(e.bot(name).ID, before+"zebra")
+		if hits := e.search(MessageSearchRequest{Query: "zebra", BotID: m.BotID}); len(hits) != 1 || !strings.HasSuffix(hits[0].Snippet, "zebra") ||
+			utf8.RuneCountInString(hits[0].Snippet) > previewRunes {
+			t.Errorf("after %s: %+v", name, hits)
+		}
+	}
+	// Another form of the word is a match too, and an unfinished word is shown where it was found.
+	e.say(b.ID, "Go for a run."+filler+" She organized the party."+filler)
+	for _, query := range []string{"organizing", "organize", "organized", "organiz", "party organi"} {
+		if hits := e.search(MessageSearchRequest{Query: query}); len(hits) != 1 || !strings.Contains(hits[0].Snippet, "She organized the party.") {
+			t.Errorf("%q: %+v", query, hits)
+		}
+	}
+	e.say(b.ID, "Go for a run."+filler+" We keep running late."+filler)
+	if hits := e.search(MessageSearchRequest{Query: "runnin"}); len(hits) != 1 || !strings.Contains(hits[0].Snippet, "We keep running late.") {
+		t.Errorf("runnin: %+v", hits)
+	}
+}
+
+func TestSearchFindsTheTypedLettersOnlyAtTheStartOfAWord(t *testing.T) {
+	e := newEnv(t, nil)
+	b := e.bot("Ada")
+	for query, text := range map[string]string{
+		"ask":     "We use this as a task list",
+		"art":     "We are at the party",
+		"her":     "He is there",
+		"now":     "No, I know",
+		"one":     "It is on the phone",
+		"running": "The runway is closed",
+	} {
+		e.say(b.ID, text)
+		if got := e.found(query); len(got) != 0 {
+			t.Errorf("%q found %q", query, text)
+		}
+	}
+	for query, text := range map[string]string{
+		"eclairag": "L’ÉCLAIRAGE est cassé",
+		"éclairé":  "un jardin eclaire",
+		"creme":    "cre\u0300me",
+		"οδοσ":     "ΟΔΟΣ",
+		"b2":       "gate (B2b)",
+	} {
+		m := e.say(b.ID, text)
+		if got := e.found(query); !slices.Equal(got, []string{m.ID}) {
+			t.Errorf("%q must find %q: %v", query, text, got)
+		}
+	}
+}
+
+func TestSearchPutsTheTypedWordBeforeItsOtherForms(t *testing.T) {
+	e := newEnv(t, nil)
+	b := e.bot("Ada")
+	long := " and then a very long list of other things that have nothing to do with it at all"
+	ask := e.say(b.ID, "Please ask Grace about it"+long)
+	running := e.say(b.ID, "We are running"+long)
+	var run Message
+	for range 25 {
+		e.say(b.ID, "Saved as a task")
+		run = e.say(b.ID, "run")
+	}
+	if got := e.found("ask"); !slices.Equal(got, []string{ask.ID}) {
+		t.Errorf("ask found %v", got)
+	}
+	if got := e.found("running"); len(got) != 20 || got[0] != running.ID || got[1] != run.ID {
+		t.Errorf("running found %v", got)
+	}
+}
+
 func TestSearchTreatsOperatorsAsText(t *testing.T) {
 	e := newEnv(t, nil)
 	b := e.bot("Ada")
