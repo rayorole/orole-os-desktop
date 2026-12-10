@@ -20,7 +20,7 @@ pub(crate) struct Unreadable {
     pub what: &'static str,
 }
 
-/// The main texts only, each with its worst surface. Ordinary shadcn/ui themes pass this.
+/// Each text with its worst surface.
 pub(crate) fn unreadable(theme: &Theme) -> Vec<Unreadable> {
     let mut found = Vec::new();
     for (dark, t) in [(false, &theme.light), (true, &theme.dark)] {
@@ -31,9 +31,13 @@ pub(crate) fn unreadable(theme: &Theme) -> Vec<Unreadable> {
             ("popover", t.popover),
             ("accent", t.accent),
         ];
+        // Without accent: there the quiet text of shadcn/ui itself is just too weak.
+        let main = &surfaces[..4];
         let checks = [
             ("text", "foreground", t.foreground, &surfaces[..]),
-            ("quiet text", "muted-foreground", t.muted_foreground, &surfaces[..1]),
+            ("quiet text", "muted-foreground", t.muted_foreground, main),
+            ("the colour for added and done", "success", t.success, main),
+            ("the colour for removed and failed", "destructive", t.destructive, main),
             ("button text", "primary-foreground", t.primary_foreground, &[("primary", t.primary)][..]),
         ];
         for (what, text, color, surfaces) in checks {

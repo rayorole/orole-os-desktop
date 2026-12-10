@@ -106,7 +106,8 @@ pub fn set_token(css: &str, dark: bool, name: &str, value: &str) -> String {
         return [&css[..token.value.start], value, &css[token.value.end..]].concat();
     }
 
-    let line = format!("\n  --{name}: {value};");
+    let eol = if css.contains("\r\n") { "\r\n" } else { "\n" };
+    let line = format!("{eol}  --{name}: {value};");
     // Ends whatever is still open at the end of the text, down to `keep` blocks.
     let finished = |keep: usize| {
         let comment = if clean.open_comment.is_some() { "*/" } else { "" };
@@ -116,20 +117,20 @@ pub fn set_token(css: &str, dark: bool, name: &str, value: &str) -> String {
     let Some(block) = blocks.iter().find(|b| b.dark == dark) else {
         let mut out = finished(0);
         if !out.is_empty() {
-            out.push('\n');
+            out += eol;
         }
         let selector = if dark { ".dark" } else { ":root" };
-        return out + selector + " {" + &line + "\n}\n";
+        return out + selector + " {" + &line + eol + "}" + eol;
     };
     let Some(end) = block.end else {
-        return finished(block.depth) + &line + "\n";
+        return finished(block.depth) + &line + eol;
     };
     let at = css[..end].trim_end().len();
     let (before, semicolon, after) = match block.unended {
         Some(item) => (&css[..item], ";", &css[item..at]),
         None => (&css[..at], "", ""),
     };
-    let newline = if css[at..end].contains('\n') { "" } else { "\n" };
+    let newline = if css[at..end].contains('\n') { "" } else { eol };
     [before, semicolon, after, &line, newline, &css[at..]].concat()
 }
 
@@ -166,7 +167,7 @@ fn is_shadcn(name: &str) -> bool {
 
 fn set_shared(theme: &mut Theme, name: &str, value: &str) -> Result<(), String> {
     if name == "radius" {
-        let pixels = match number(value) {
+        let pixels = match number(&value.to_ascii_lowercase()) {
             Some((v, "px")) => v,
             Some((v, "rem")) => v * 16.0,
             Some((0.0, "")) => 0.0,
@@ -186,7 +187,7 @@ fn set_shared(theme: &mut Theme, name: &str, value: &str) -> Result<(), String> 
         return Err("That font name is too long.".into());
     }
     let slot = if name == "font-sans" { &mut theme.font_sans } else { &mut theme.font_mono };
-    *slot = family.to_owned();
+    *slot = family.split_whitespace().collect::<Vec<_>>().join(" ");
     Ok(())
 }
 
@@ -226,7 +227,7 @@ fn quote(text: &str) -> Cow<'_, str> {
     short.into()
 }
 
-/// The text with comments turned into spaces. Every byte keeps its place.
+/// The text with comments and unusual white space turned into plain spaces. Every byte keeps its place.
 struct Clean {
     text: String,
     /// Line of a comment that never ends.
@@ -244,17 +245,22 @@ impl Clean {
             text.push_str("   ");
             (copied, i) = (3, 3);
         }
-        while i < bytes.len() {
-            if !bytes[i..].starts_with(b"/*") {
-                i = skip(bytes, i).unwrap_or(i + 1);
+        while let Some(c) = css[i..].chars().next() {
+            let next = i + c.len_utf8();
+            let end = if bytes[i..].starts_with(b"/*") {
+                let end = css[i + 2..].find("*/").map(|n| i + 2 + n + 2);
+                if end.is_none() {
+                    open_comment = Some(line_at(css, i));
+                }
+                end.unwrap_or(css.len())
+            } else if c.is_whitespace() && !c.is_ascii_whitespace() {
+                next
+            } else {
+                i = skip(bytes, i).unwrap_or(next);
                 continue;
-            }
+            };
             text.push_str(&css[copied..i]);
-            let end = css[i + 2..].find("*/").map(|n| i + 2 + n + 2);
-            if end.is_none() {
-                open_comment = Some(line_at(css, i));
-            }
-            copied = end.unwrap_or(css.len());
+            copied = end;
             text.extend(bytes[i..copied].iter().map(|b| if *b == b'\n' { '\n' } else { ' ' }));
             i = copied;
         }
@@ -267,17 +273,25 @@ fn line_at(css: &str, at: usize) -> usize {
     1 + css[..at].bytes().filter(|b| *b == b'\n').count()
 }
 
-/// The end of a string or an unquoted `url()` that starts at `i` and closes on the same line.
+/// The end of an escaped quote, or of a string or unquoted `url()` that closes on the same line, that starts at `i`.
 fn skip(bytes: &[u8], i: usize) -> Option<usize> {
     let rest = &bytes[i..];
     let (from, close, stops): (_, _, &[u8]) = match rest[0] {
         b'"' => (1, b'"', b"\n"),
         b'\'' => (1, b'\'', b"\n"),
+        b'\\' if matches!(rest.get(1), Some(b'"' | b'\'' | b'\\')) => return Some(i + 2),
         b'u' | b'U' if rest.len() > 4 && rest[..4].eq_ignore_ascii_case(b"url(") => (4, b')', b"\n\"'("),
         _ => return None,
     };
-    let end = rest[from..].iter().position(|b| *b == close || stops.contains(b))? + from;
-    (rest[end] == close).then_some(i + end + 1)
+    let mut at = from;
+    loop {
+        match *rest.get(at)? {
+            b if b == close => return Some(i + at + 1),
+            b if stops.contains(&b) => return None,
+            b'\\' if rest.get(at + 1) != Some(&b'\n') => at += 2,
+            _ => at += 1,
+        }
+    }
 }
 
 struct Token {

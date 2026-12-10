@@ -31,6 +31,18 @@ fn lines(parsed: &Parsed, kind: Kind) -> Vec<usize> {
     parsed.problems.iter().filter(|p| p.kind == kind).map(|p| p.line).collect()
 }
 
+/// Line, text and surface of every warning about contrast.
+fn hard_to_read(parsed: &Parsed) -> Vec<(usize, &str, &str)> {
+    let warnings = parsed.problems.iter().filter(|p| p.kind == Kind::Warning);
+    warnings
+        .filter_map(|p| {
+            let (_, names) = p.text.split_once("is hard to read. Make --")?;
+            let (text, surface) = names.strip_suffix(" differ more.")?.split_once(" and --")?;
+            Some((p.line, text, surface))
+        })
+        .collect()
+}
+
 #[test]
 fn companion_theme_has_the_values_of_the_design() {
     let light = Tokens {
@@ -328,8 +340,11 @@ const SHADCN_OKLCH: &str = r#"@import "tailwindcss";
 
 #[test]
 fn shadcn_theme_with_layers_can_be_pasted() {
-    let Parsed { theme, problems } = parse(SHADCN_HSL);
-    assert!(problems.is_empty(), "{problems:?}");
+    let parsed = parse(SHADCN_HSL);
+    // Its red is at most 3.76:1 in light and 1.99:1 in dark.
+    assert_eq!(hard_to_read(&parsed), [(21, "destructive", "sidebar"), (46, "destructive", "sidebar")]);
+    assert_eq!(parsed.problems.len(), 2, "{:?}", parsed.problems);
+    let theme = parsed.theme;
     same(theme.light.foreground, hex(0x09090b));
     same(theme.light.muted_foreground, hex(0x71717a));
     same(theme.light.sidebar, hex(0xfafafa));
@@ -377,12 +392,38 @@ fn nothing_outside_the_two_blocks_counts() {
         "@layer a { body { :root { --brand: #f00; } } }",
         "/* :root { --brand: #f00; } */",
         "body::after { content: \"} :root { --brand: #f00; }\"; }",
+        r#"body::after{content:"\"} :root{--brand:#f00}";}"#,
+        r"body::after{content:'\'} :root{--brand:#f00}';}",
         "@theme inline { --brand: #f00; }",
     ];
     for css in sources {
         let parsed = parse(css);
         assert_eq!(parsed.theme, Theme::default(), "{css}");
         assert!(parsed.problems.is_empty(), "{css}: {:?}", parsed.problems);
+    }
+}
+
+#[test]
+fn an_escaped_quote_does_not_swallow_the_next_block() {
+    for before in [r#"a{content:"\""}"#, r"a{content:'\''}", r#"a{content:"\\"}"#, r#".a\"b{}"#] {
+        let parsed = parse(&format!(r#"{before}:root{{--font-sans:"Aptos";--brand:#f00}}"#));
+        assert!(parsed.problems.is_empty(), "{before}: {:?}", parsed.problems);
+        assert_eq!(parsed.theme.light.brand, hex(0xff0000), "{before}");
+        assert_eq!(parsed.theme.font_sans, "Aptos", "{before}");
+    }
+}
+
+#[test]
+fn every_kind_of_space_is_a_space() {
+    for space in ['\u{a0}', '\u{b}', '\u{85}', '\u{2003}', '\u{2028}', '\u{3000}'] {
+        let css =
+            "_:root_{\n__--brand_:_#f00_;_\n_--font-sans:_Segoe_UI;\n__--accent:_rgb(240_241_242)_\n_}_\n_"
+                .replace('_', &space.to_string());
+        let parsed = parse(&css);
+        assert!(parsed.problems.is_empty(), "{space:?}: {:?}", parsed.problems);
+        assert_eq!(parsed.theme.light.brand, hex(0xff0000), "{space:?}");
+        assert_eq!(parsed.theme.light.accent, hex(0xf0f1f2), "{space:?}");
+        assert_eq!(parsed.theme.font_sans, "Segoe UI", "{space:?}");
     }
 }
 
@@ -446,6 +487,8 @@ fn corners_stay_between_0_and_20() {
         ("20px", 20.0),
         ("3rem", 20.0),
         ("-4px", 0.0),
+        ("12PX", 12.0),
+        ("1Rem", 16.0),
     ];
     for (value, want) in cases {
         let parsed = parse(&format!(":root {{ --radius: {value}; }}"));
@@ -496,6 +539,29 @@ fn unreadable_text_gives_a_warning_and_still_applies() {
 }
 
 #[test]
+fn every_text_colour_is_checked_where_it_is_used() {
+    for surface in ["background", "sidebar", "card", "popover"] {
+        let parsed = parse(&format!(":root {{\n  --accent: #f0f0ef;\n  --{surface}: #8a8a8a;\n}}"));
+        for text in ["muted-foreground", "success", "destructive"] {
+            assert!(hard_to_read(&parsed).contains(&(3, text, surface)), "{:?}", parsed.problems);
+        }
+        assert_eq!(lines(&parsed, Kind::Error), []);
+    }
+
+    let white = parse(":root {\n  --success: #fff;\n  --destructive: #fff;\n}");
+    assert_eq!(hard_to_read(&white), [(2, "success", "background"), (3, "destructive", "background")]);
+
+    let dark_in_light = parse(":root {\n  --foreground: #f8f8f2;\n  --background: #282a36;\n}");
+    for text in ["muted-foreground", "success", "destructive"] {
+        assert!(
+            hard_to_read(&dark_in_light).contains(&(3, text, "background")),
+            "{:?}",
+            dark_in_light.problems
+        );
+    }
+}
+
+#[test]
 fn contrast_and_mix() {
     assert!((contrast(hex(0x000000), hex(0xffffff)) - 21.0).abs() < 0.01);
     assert!((contrast(hex(0x777777), hex(0xffffff)) - 4.48).abs() < 0.01);
@@ -523,7 +589,17 @@ fn set_token_keeps_comments_and_order() {
     assert_eq!(set_token(":root {}", false, "brand", "red"), ":root {\n  --brand: red;\n}");
 }
 
-const BROKEN: [&str; 30] = [
+#[test]
+fn set_token_keeps_windows_line_ends() {
+    let set = |css: &str, dark| set_token(css, dark, "brand", "#123456");
+    let css = ":root {\r\n  --accent: #eee;\r\n}\r\n";
+    assert_eq!(set(css, false), ":root {\r\n  --accent: #eee;\r\n  --brand: #123456;\r\n}\r\n");
+    assert_eq!(set(css, true), format!("{css}\r\n.dark {{\r\n  --brand: #123456;\r\n}}\r\n"));
+    assert_eq!(set("\r\n:root {}", false), "\r\n:root {\r\n  --brand: #123456;\r\n}");
+    assert_eq!(set(":root {\r\n", false), ":root {\r\n\r\n  --brand: #123456;\r\n");
+}
+
+const BROKEN: [&str; 38] = [
     "",
     "hello",
     ":root",
@@ -554,6 +630,14 @@ const BROKEN: [&str; 30] = [
     ":root { --é: #f00; é: é; 🦀 } 🦀",
     "@import 'a",
     ":root { body { --brand: #f00; } @apply x }",
+    ":root {\n  --accent: #eee;\n\u{a0}}",
+    ":root {\n  --accent: #eee\n  \u{a0} \n}",
+    ":root { \u{b}}",
+    ":root { --accent: #eee; \u{2028}",
+    "\u{3000}:root\u{3000}{\u{3000}--accent:\u{3000}#eee\u{3000}}\u{3000}",
+    ":root { --accent: #eee\\ }",
+    ":root { --accent: \"\\",
+    ":root { --accent: \"\\\"; }",
 ];
 
 #[track_caller]
@@ -617,6 +701,10 @@ fn a_megabyte_of_anything_ends_quickly() {
         "\"",
         "'",
         "\\\"",
+        "\"\\'",
+        "\\\\\"",
+        "url(\\)",
+        "\u{a0}",
         "/*",
         "/* */",
         "*/",
@@ -657,7 +745,7 @@ fn a_megabyte_of_anything_ends_quickly() {
         }
     };
     std::thread::scope(|s| {
-        for start in ["", ":root{", ":root{--brand:", "/*"] {
+        for start in ["", ":root{", ":root{--brand:", "/*", "\""] {
             s.spawn(move || check(start));
         }
     });
@@ -700,6 +788,11 @@ fn set_token_works_on_any_mixture() {
         "--",
         ":root {",
         ".dark {",
+        "\u{a0}",
+        "\u{b}",
+        "\u{2028}",
+        "\u{3000}",
+        "\\",
     ];
     let mut seed = 7_u64;
     for _ in 0..40_000 {
