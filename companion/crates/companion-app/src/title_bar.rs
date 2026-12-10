@@ -7,7 +7,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    shell::Search,
+    keys::Search,
     ui::{Button, Icon, Logo, theme},
 };
 

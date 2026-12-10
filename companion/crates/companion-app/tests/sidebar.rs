@@ -812,7 +812,11 @@ fn its_width_can_be_dragged_and_is_remembered(cx: &mut TestAppContext) {
     assert_eq!(test.place("Chief").size.width, px(243.));
     assert_eq!(
         test.saved("companion.ui").unwrap(),
-        json!({ "theme": "Moss", "mode": "windows", "sidebarWidth": 260 })
+        json!({
+            "theme": "Moss", "mode": "windows", "sidebarWidth": 260,
+            // The test sized the window, which is kept too.
+            "window": { "x": 0.0, "y": 0.0, "width": 1000.0, "height": 640.0 },
+        })
     );
     drag(&mut test, 900.);
     assert_eq!(test.saved("companion.ui").unwrap()["sidebarWidth"], 400, "room is left for the page");
@@ -952,5 +956,5 @@ fn pages_that_are_not_there_yet_say_so(cx: &mut TestAppContext) {
     test.pass(20);
     assert!(test.there("This bot is not there any more."));
     test.click("Search");
-    assert!(test.there("Search is not there yet."));
+    assert!(test.cx.update(|window, _| window.find_all("search-panel").len()) == 1, "search opens");
 }

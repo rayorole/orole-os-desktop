@@ -26,7 +26,7 @@ use super::Seen;
 use crate::title_bar::{BUTTON_HEIGHT, BUTTON_WIDTH};
 
 /// `None` in tests, where no real window exists.
-fn handle(window: &Window) -> Option<HWND> {
+pub(super) fn handle(window: &Window) -> Option<HWND> {
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as HWND),
         _ => None,

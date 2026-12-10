@@ -3,7 +3,7 @@
 use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
-use crate::ui::Mode;
+use crate::{ui::Mode, window_state::Place};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -24,6 +24,9 @@ pub struct UiSettings {
     /// The project of the last code task from Home.
     #[serde(deserialize_with = "or_default", skip_serializing_if = "String::is_empty")]
     pub last_project: String,
+    /// Where the window was when it was last moved, resized or closed.
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "Option::is_none")]
+    pub window: Option<Place>,
     /// Written by a newer version.
     #[serde(flatten)]
     other: Map<String, Value>,
@@ -62,6 +65,7 @@ impl Default for UiSettings {
             home_scene: HomeScene::default(),
             last_bot: String::new(),
             last_project: String::new(),
+            window: None,
             other: Map::new(),
         }
     }

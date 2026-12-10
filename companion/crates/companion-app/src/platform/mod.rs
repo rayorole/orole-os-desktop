@@ -1,7 +1,11 @@
 //! What GPUI does not tell or do on Windows.
 
+mod desktop;
+mod real;
 mod windows;
 
+pub use desktop::{Desktop, desktop, set_desktop};
+pub use real::{Windows, on_default_desktop};
 pub use windows::{follow_windows, paint_frame, seen};
 
 /// How much of the window the owner can see.

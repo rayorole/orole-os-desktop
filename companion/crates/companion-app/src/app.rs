@@ -5,6 +5,8 @@ mod lists;
 mod new;
 mod requests;
 mod rows;
+mod search;
+mod service;
 mod ui_settings;
 
 use std::{
@@ -24,6 +26,7 @@ pub use accounts::{Accounts, Agents};
 pub use new::{NewTask, NotSent};
 pub use requests::Request;
 pub use rows::Done;
+pub use service::{Running, SERVICE_VERSION, is_older};
 pub use ui_settings::{HomeScene, UiSettings};
 
 /// After each batch of events the window gets time to draw.
@@ -78,6 +81,8 @@ pub struct App {
     link: LinkState,
     /// Counts the links, so that an answer from an older one is known.
     links: u64,
+    /// The version of the running service, when that is older than this app.
+    older: Option<String>,
     loading: Changes,
     loaded: Changes,
     route: Route,
@@ -148,6 +153,7 @@ impl App {
             daemon,
             store: Store::default(),
             links: 0,
+            older: None,
             loading: Changes::empty(),
             loaded: Changes::empty(),
             route: Route::default(),
@@ -326,6 +332,9 @@ impl App {
 
     fn linked(&mut self, link: LinkState, cx: &mut Context<Self>) -> Changes {
         let was_ready = self.ready();
+        if let LinkState::Ready { version, .. } = &link {
+            self.older = is_older(version, SERVICE_VERSION).then(|| version.clone());
+        }
         self.link = link;
         cx.emit(AppEvent::Link);
         if self.ready() && !self.unsaved.is_empty() {
