@@ -38,7 +38,7 @@ type Answer = Task<Result<Route, NotSent>>;
 
 impl Home {
     pub(super) fn send(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sending || text.is_empty() {
+        if self.sending || self.adding || text.is_empty() {
             return;
         }
         if self.gone(cx).is_some() {
@@ -153,7 +153,18 @@ impl Home {
                 }),
             ));
         }
-        self.draft.update(cx, |draft, cx| draft.set_sending(sending, cx));
+        self.hold_draft(cx);
+    }
+
+    pub(super) fn set_adding(&mut self, adding: bool, cx: &mut Context<Self>) {
+        self.adding = adding;
+        self.hold_draft(cx);
+        cx.notify();
+    }
+
+    fn hold_draft(&mut self, cx: &mut Context<Self>) {
+        let held = self.sending || self.adding;
+        self.draft.update(cx, |draft, cx| draft.set_sending(held, cx));
     }
 
     fn arrived(&mut self, sent: Sent, route: Route, window: &mut Window, cx: &mut Context<Self>) {

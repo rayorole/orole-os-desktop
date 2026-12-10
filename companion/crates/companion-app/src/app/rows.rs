@@ -233,7 +233,17 @@ impl App {
                     None => "Its worktree is deleted, but the code task is not.".into(),
                 };
             }
-            call::<agents::Remove>(&*daemon, task).await.map(|_| left).map_err(|error| say(&failed, &error))
+            call::<agents::Remove>(&*daemon, task).await.map_err(|error| {
+                let said = say(&failed, &error);
+                // Also when it is not known whether the task went, the folder is named.
+                match left.as_deref() {
+                    Some(folder) if !said.contains(folder) => {
+                        format!("{said} What is left of its worktree is in {folder}.")
+                    }
+                    _ => said,
+                }
+            })?;
+            Ok::<_, String>(left)
         });
         cx.spawn(async move |this, cx| {
             let left = asked.await?;

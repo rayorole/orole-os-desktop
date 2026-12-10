@@ -46,6 +46,8 @@ pub struct Home {
     /// The change comes from the choice in the box, so the keys stay there.
     choosing: bool,
     sending: bool,
+    /// A folder is being added: until it is there, the project on screen is not the one meant.
+    adding: bool,
     /// While sending: whether that takes so long that it is said, and the wait for it.
     slow: Option<(bool, Task<()>)>,
     /// What may have arrived. Sent again, it keeps its key.
@@ -90,6 +92,7 @@ impl Home {
             here,
             choosing: false,
             sending: false,
+            adding: false,
             slow: None,
             unsure: None,
             problem: None,
@@ -181,6 +184,7 @@ impl Home {
         let said = match (&self.problem, self.slow.as_ref().is_some_and(|(slow, _)| *slow)) {
             (Some(problem), _) => Some(problem_note(problem.clone(), cx)),
             (None, true) => Some(busy_note(if task { "Starting the code task" } else { "Sending" }, cx)),
+            (None, false) if self.adding => Some(busy_note("Adding the folder", cx)),
             (None, false) if self.sending => None,
             (None, false) => self.gone(cx).map(|gone| problem_note(gone.into(), cx)),
         };

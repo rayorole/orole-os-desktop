@@ -73,7 +73,12 @@ impl Home {
                 .spoken(format!("{name} to {}", account.name))
                 .when(self.signing_in.is_some(), |button| button.hint("Finish the other one first."))
                 .disabled(self.signing_in.is_some())
-                .on_click(cx.listener(move |this, _, _, cx| this.sign_in(&chosen, cx))),
+                .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                    // Cancel lies here too, so this can be the second half of a double click on it.
+                    if event.click_count() < 2 {
+                        this.sign_in(&chosen, cx);
+                    }
+                })),
         )
     }
 

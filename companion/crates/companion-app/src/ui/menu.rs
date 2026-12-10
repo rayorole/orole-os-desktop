@@ -132,18 +132,23 @@ pub struct Popup {
     fresh: Cell<bool>,
     /// What it opens beside: a button, or the point of a click.
     place: Rc<Cell<Bounds<Pixels>>>,
-    _blur: Subscription,
+    _blur: [Subscription; 2],
 }
 
 impl Popup {
     /// `from` gets the focus when it closes.
     pub fn new(from: FocusHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let list = cx.focus_handle();
-        let blur = cx.on_blur(&list, window, |this, window, cx| {
+        let list_left = cx.on_blur(&list, window, |this, window, cx| {
             // A press on the button is followed by the click that closes it.
             if !this.from.is_focused(window) {
-                let this = cx.entity();
-                window.defer(cx, move |window, cx| set(&this, false, window, cx));
+                this.close_later(window, cx);
+            }
+        });
+        // The button keeps the focus when the pointer is let go beside it after a press.
+        let from_left = cx.on_blur(&from, window, |this, window, cx| {
+            if this.open && !this.list.is_focused(window) {
+                this.close_later(window, cx);
             }
         });
         Self {
@@ -154,8 +159,13 @@ impl Popup {
             scroll: ScrollHandle::new(),
             fresh: Cell::default(),
             place: Rc::default(),
-            _blur: blur,
+            _blur: [list_left, from_left],
         }
+    }
+
+    fn close_later(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let this = cx.entity();
+        window.defer(cx, move |window, cx| set(&this, false, window, cx));
     }
 
     pub fn is_open(&self) -> bool {
@@ -244,7 +254,7 @@ impl RenderOnce for Menu {
         let shrinks = self.button.shrinks();
         let above = self.above.map(|above| above());
         let panel = open.then(|| panel(&state, (self.items)(window, cx), self.width, above, window, cx));
-        let moved = state.downgrade();
+        let (moved, escape) = (state.downgrade(), state.clone());
         let button = self.button.track_focus(&button).opens(open).on_click(move |_, window, cx| {
             let open = state.read(cx).open;
             set(&state, !open, window, cx);
@@ -253,6 +263,13 @@ impl RenderOnce for Menu {
             .id(self.id)
             .relative()
             .map(|menu| if shrinks { menu.min_w_0() } else { menu.flex_none() })
+            // The list takes its own keys; this is for the button that kept the focus.
+            .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" && escape.read(cx).open {
+                    cx.stop_propagation();
+                    set(&escape, false, window, cx);
+                }
+            })
             .child(
                 canvas(
                     move |bounds, _, cx| {

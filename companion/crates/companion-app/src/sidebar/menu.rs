@@ -106,17 +106,17 @@ fn archive(app: &Entity<App>, id: &str, name: &str, cx: &gpui_kit::App) -> Dialo
     .risk()
 }
 
-/// The task is gone, so this is the last time that its folder is named.
-fn still_there(folder: String) -> Toast {
+/// The task is gone, so this is the last time that its folder is named: it stays until it is closed.
+fn still_there(folder: String) -> Dialog {
     // A long path goes on to the next line after a backslash, not in the middle of a name.
     let shown = folder.replace('\\', "\\\u{200b}");
     let text = format!(
-        "The code task is deleted, but not all of its worktree. \
-         Close the programs that use this folder, then delete it yourself:\n{shown}"
+        "The code task is deleted. Close the programs that use this folder, then delete it yourself:\n{shown}"
     );
-    Toast::problem(text).action("Copy path", move |_, cx| {
+    Dialog::new("Part of its worktree is still there", text, "Copy path", move |_, cx| {
         cx.write_to_clipboard(ClipboardItem::new_string(folder.clone()));
     })
+    .no("Close")
 }
 
 fn delete(app: &Entity<App>, id: &str, name: &str, cx: &gpui_kit::App) -> Dialog {
@@ -127,21 +127,21 @@ fn delete(app: &Entity<App>, id: &str, name: &str, cx: &gpui_kit::App) -> Dialog
     let offer = state.has_own_worktree(id);
     let worktree = Rc::new(Cell::new(false));
     let (app, id, also) = (app.clone(), id.to_owned(), worktree.clone());
-    let dialog = Dialog::new(format!("Delete {name}?"), text, "Delete code task", move |_, cx| {
+    let dialog = Dialog::new(format!("Delete {name}?"), text, "Delete code task", move |window, cx| {
         if also.get() {
             // Many files take a while.
             Toast::new("Deleting the code task and its worktree…").show(cx);
         }
         let done = app.update(cx, |app, cx| app.delete_task(id.clone(), also.get(), cx));
-        cx.spawn(async move |cx| {
-            let toast = match done.await {
-                Ok(None) => return,
-                Ok(Some(folder)) => still_there(folder),
-                Err(problem) => Toast::problem(problem),
-            };
-            cx.update(|cx| toast.show(cx));
-        })
-        .detach();
+        window
+            .spawn(cx, async move |cx| {
+                let _ = match done.await {
+                    Ok(None) => Ok(()),
+                    Ok(Some(folder)) => cx.update(|window, cx| still_there(folder).open(window, cx)),
+                    Err(problem) => cx.update(|_, cx| Toast::problem(problem).show(cx)),
+                };
+            })
+            .detach();
     })
     .risk();
     if !offer {

@@ -616,12 +616,23 @@ fn list_folder(test: &Test, folder: &str, more: Value) {
     test.fake.on::<projects::WorktreesList>(move |_| Ok(json!([tree])));
 }
 
-fn left(folder: &str) -> String {
+const LEFT: &str = "Part of its worktree is still there";
+
+/// The question that names the folder stays until the owner closes it.
+fn shows_left(test: &mut Test, folder: &str) -> bool {
     let folder = folder.replace('\\', "\\\u{200b}");
-    format!(
-        "The code task is deleted, but not all of its worktree. \
-         Close the programs that use this folder, then delete it yourself:\n{folder}"
-    )
+    let text = format!(
+        "The code task is deleted. Close the programs that use this folder, then delete it yourself:\n{folder}"
+    );
+    let said = |test: &mut Test| {
+        let dialog = test.cx.update(|window, _| window.try_find_by_label(LEFT));
+        dialog.and_then(|dialog| dialog.description().map(str::to_owned))
+    };
+    if said(test) != Some(text.clone()) {
+        return false;
+    }
+    test.pass(30_000);
+    said(test) == Some(text)
 }
 
 /// Git deletes what it can and forgets the worktree, and only then says that it failed.
@@ -644,10 +655,24 @@ fn a_worktree_that_is_in_use_goes_in_part_and_the_rest_is_named(cx: &mut TestApp
     delete_with_worktree(&mut test);
     assert_eq!(test.calls::<projects::WorktreesRemove>().len(), 1);
     assert!(test.rows().is_empty());
-    assert!(test.there(&left(&folder)));
+    assert!(shows_left(&mut test, &folder));
     test.click("Copy path");
     let copied = test.cx.read_from_clipboard().and_then(|item| item.text());
     assert_eq!(copied, Some(folder));
+    assert!(!test.there(LEFT));
+}
+
+#[gpui_kit::test]
+fn the_rest_of_a_worktree_is_named_also_when_the_answer_is_lost(cx: &mut TestAppContext) {
+    let (mut test, folder) = in_a_real_folder(cx);
+    let fake = Arc::downgrade(&test.fake);
+    test.fake.on::<projects::WorktreesRemove>(move |_| {
+        fake.upgrade().unwrap().on::<projects::WorktreesList>(|_| Ok(worktrees(false)));
+        no("git worktree: error: failed to delete: Permission denied")
+    });
+    test.fake.on::<agents::Remove>(|_| Err(RpcError::new(DISCONNECTED, "The request may have run.")));
+    delete_with_worktree(&mut test);
+    assert!(test.there(&format!("The request may have run. What is left of its worktree is in {folder}.")));
 }
 
 /// The service stops git when it takes too long. Then `.git` is gone, but git still lists the worktree.
@@ -661,7 +686,7 @@ fn a_worktree_that_took_too_long_goes_in_part(cx: &mut TestAppContext) {
         no("git worktree: context deadline exceeded")
     });
     delete_with_worktree(&mut test);
-    assert!(test.rows().is_empty() && test.there(&left(&folder)));
+    assert!(test.rows().is_empty() && shows_left(&mut test, &folder));
 }
 
 /// For a worktree without `.git`, the service only makes git forget it.
@@ -671,7 +696,7 @@ fn a_folder_that_stays_is_named_even_when_the_service_is_content(cx: &mut TestAp
     list_folder(&test, &folder, json!({ "prunable": true }));
     test.fake.on::<projects::WorktreesRemove>(|_| Ok(Value::Null));
     delete_with_worktree(&mut test);
-    assert!(test.rows().is_empty() && test.there(&left(&folder)));
+    assert!(test.rows().is_empty() && shows_left(&mut test, &folder));
 }
 
 #[gpui_kit::test]

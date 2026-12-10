@@ -228,7 +228,7 @@ impl Home {
             return Button::chip("add-folder", "Add a folder")
                 .small()
                 .with_icon(Icon::Plus)
-                .disabled(self.sending)
+                .disabled(self.sending || self.adding)
                 .on_click(move |_, window, cx| change(&home, Self::pick_folder)(window, cx))
                 .into_any_element();
         };
@@ -238,7 +238,7 @@ impl Home {
         } else {
             chip("project", "Project", &chosen.name)
         };
-        let button = button.small().with_icon(Icon::Folder).disabled(self.sending);
+        let button = button.small().with_icon(Icon::Folder).disabled(self.sending || self.adding);
         Menu::new("projects", button, move |_, cx| {
             let color = theme(cx).foreground;
             let projects = projects(app.read(cx));
@@ -275,9 +275,10 @@ impl Home {
             let added = match asked.await {
                 Ok(Ok(Some(paths))) => {
                     let Some(folder) = paths.into_iter().next() else { return };
-                    let Ok(added) =
-                        this.update(cx, |this, cx| this.app.update(cx, |app, cx| app.add_folder(folder, cx)))
-                    else {
+                    let Ok(added) = this.update(cx, |this, cx| {
+                        this.set_adding(true, cx);
+                        this.app.update(cx, |app, cx| app.add_folder(folder, cx))
+                    }) else {
                         return;
                     };
                     added.await
@@ -286,6 +287,7 @@ impl Home {
                 _ => return,
             };
             let _ = this.update(cx, |this, cx| {
+                this.set_adding(false, cx);
                 match added {
                     Ok(project) => {
                         this.project = Some(Pick::by_owner(project.id.clone(), project_name(&project)));

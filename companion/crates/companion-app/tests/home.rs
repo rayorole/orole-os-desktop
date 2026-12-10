@@ -617,6 +617,31 @@ fn a_folder_that_was_added_is_chosen_also_when_the_list_fails(cx: &mut TestAppCo
     assert_eq!(test.calls::<agents::Start>()[0]["projectId"], "p3");
 }
 
+#[gpui_kit::test]
+fn nothing_starts_in_the_old_project_while_a_folder_is_added(cx: &mut TestAppContext) {
+    let mut test = open(daemon(), cx);
+    test.code_task();
+    test.fake.hold::<projects::Create>();
+    test.write("Delete everything here");
+    test.click("Project: website");
+    test.click("Add a folder");
+    test.pick_folder("C:\\notes");
+    test.sees("Adding the folder");
+    test.press("enter");
+    test.pass(400);
+    assert!(test.calls::<agents::Start>().is_empty(), "not in website");
+    let notes = json!({ "id": "p3", "name": "notes", "path": "C:\\notes", "lastOpened": 3 });
+    let listed = notes.clone();
+    test.fake.on::<projects::List>(move |_| Ok(json!([listed])));
+    test.fake.on::<projects::Create>(move |_| Ok(notes.clone()));
+    test.pass(50);
+    test.sees("Project: notes");
+    assert!(!test.there("Adding the folder"));
+    test.press("enter");
+    test.pass(400);
+    assert_eq!(test.calls::<agents::Start>()[0]["projectId"], "p3");
+}
+
 fn signed_out(fake: &Fake) {
     fake.on::<llm::ProvidersList>(|_| {
         Ok(json!([{ "id": "claude", "name": "Claude", "kind": "cli", "connected": false }]))
@@ -663,6 +688,19 @@ fn a_sign_in_can_be_given_up_for_another_one(cx: &mut TestAppContext) {
     test.sees("Sign in to Claude");
     test.click("Download and sign in to ChatGPT");
     assert_eq!(test.calls::<llm::CliInstall>(), [json!({ "id": "codex" })]);
+    test.click("Cancel signing in to ChatGPT");
+
+    // The second half of a double click on Cancel lands on Sign in.
+    test.click("Sign in to Claude");
+    let asked = test.calls::<llm::CliLogin>().len();
+    let position = test.cx.update(|window, _| window.find_by_label(cancel).bounds()).center();
+    for click_count in [1, 2] {
+        test.cx.simulate_event(MouseDownEvent { position, click_count, ..Default::default() });
+        test.cx.simulate_event(MouseUpEvent { position, click_count, ..Default::default() });
+        test.pass(20);
+    }
+    assert_eq!(test.calls::<llm::CliLogin>().len(), asked, "the browser does not open a second time");
+    test.sees("Sign in to Claude");
 }
 
 #[gpui_kit::test]

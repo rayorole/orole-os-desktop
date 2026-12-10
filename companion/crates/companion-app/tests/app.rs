@@ -345,6 +345,65 @@ fn the_old_look_does_not_come_back_while_the_new_one_is_saved(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
+fn an_older_save_does_not_come_back_while_a_newer_one_is_on_its_way(cx: &mut TestAppContext) {
+    let (fake, events) = daemon();
+    stored(&fake);
+    let (app, seen) = start(&fake, events, cx);
+    fake.hold::<settings::Set>();
+    app.update(cx, |app, cx| app.change_ui(|ui| ui.theme = "Plum".into(), cx));
+    pass(cx, Duration::from_secs(1));
+    app.update(cx, |app, cx| app.change_ui(|ui| ui.theme = "Rose".into(), cx));
+    pass(cx, Duration::from_secs(1));
+    assert_eq!(saved(&fake, "companion.ui").len(), 2, "both are on their way");
+    seen.borrow_mut().clear();
+    let plum =
+        settings::Setting { key: "companion.ui".into(), value: json!({ "theme": "Plum", "mode": "dark" }) };
+    fake.push(ClientEvent::Daemon(DaemonEvent::SettingsChanged(plum)));
+    pass(cx, Duration::from_millis(50));
+    let theme = |cx: &mut TestAppContext| app.read_with(cx, |app, _| app.ui().theme.clone());
+    assert_eq!(theme(cx), "Rose");
+    assert!(!seen.borrow().contains(&AppEvent::Ui), "the older look is not painted for a moment");
+    fake.on::<settings::Set>(|_| Ok(Value::Null));
+    let rose =
+        settings::Setting { key: "companion.ui".into(), value: json!({ "theme": "Rose", "mode": "dark" }) };
+    fake.push(ClientEvent::Daemon(DaemonEvent::SettingsChanged(rose)));
+    pass(cx, Duration::from_secs(5));
+    assert_eq!(theme(cx), "Rose");
+    assert_eq!(saved(&fake, "companion.ui").len(), 2);
+}
+
+/// The service starts with `kept` and keeps what is set; a save fails with `lost`, after it was stored or not.
+fn keeps(fake: &Fake, kept: Value, lost: &'static str, stores: bool) {
+    let kept = Arc::new(std::sync::Mutex::new(kept));
+    let read = kept.clone();
+    fake.on::<settings::List>(move |_| Ok(read.lock().unwrap().clone()));
+    fake.on::<settings::Set>(move |params| {
+        if stores {
+            kept.lock().unwrap()[params["key"].as_str().unwrap()] = params["value"].clone();
+        }
+        Err(RpcError::new(lost, "gone"))
+    });
+}
+
+#[gpui_kit::test]
+fn a_save_that_did_not_arrive_is_made_again_after_the_reconnect(cx: &mut TestAppContext) {
+    let (fake, events) = daemon();
+    keeps(&fake, json!({ "companion.ui": { "theme": "Moss" } }), DISCONNECTED, false);
+    let (app, _) = start(&fake, events, cx);
+    app.update(cx, |app, cx| app.change_ui(|ui| ui.theme = "Plum".into(), cx));
+    pass(cx, Duration::from_secs(5));
+    assert_eq!(saved(&fake, "companion.ui").len(), 1);
+    fake.push(ClientEvent::Link(LinkState::Connecting));
+    pass(cx, Duration::from_millis(50));
+    fake.on::<settings::Set>(|_| Ok(Value::Null));
+    fake.push(ready());
+    pass(cx, Duration::from_millis(50));
+    pass(cx, Duration::from_secs(5));
+    assert_eq!(app.read_with(cx, |app, _| app.ui().theme.clone()), "Plum");
+    assert_eq!(saved(&fake, "companion.ui").len(), 2, "the list shows that it never arrived");
+}
+
+#[gpui_kit::test]
 fn a_save_that_never_left_goes_out_after_the_reconnect(cx: &mut TestAppContext) {
     let (fake, events) = daemon();
     let (app, _) = start(&fake, events, cx);
@@ -355,7 +414,8 @@ fn a_save_that_never_left_goes_out_after_the_reconnect(cx: &mut TestAppContext) 
     fake.on::<settings::Set>(|_| Err(RpcError::new(NOT_SENT, "no link")));
     app.update(cx, |app, cx| app.change_ui(|ui| ui.theme = "Moss".into(), cx));
     pass(cx, wait);
-    fake.on::<settings::Set>(|_| Err(RpcError::new(DISCONNECTED, "gone")));
+    // It arrived, but the answer did not.
+    keeps(&fake, json!({}), DISCONNECTED, true);
     fake.push(ready());
     pass(cx, Duration::from_millis(50));
     pass(cx, wait);

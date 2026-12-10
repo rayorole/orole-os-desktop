@@ -138,6 +138,7 @@ impl RenderOnce for Row {
         };
         let (hover, down, text) = (theme.row_hover, theme.selected, theme.foreground);
         let full = self.selected || self.strong || self.bold || self.lit;
+        let (height, line_height) = lines_of(&self.name, window);
         let name = StyledText::new(self.name.clone());
         let (place, drawn, whole) = (Place::default(), name.layout().clone(), self.name.clone());
         let line = place.clone();
@@ -179,6 +180,8 @@ impl RenderOnce for Row {
                     .flex_1()
                     .min_w_0()
                     .truncate()
+                    .h(height)
+                    .line_height(line_height)
                     .child(name)
                     .when(!lit, |name| tooltip_if_cut_in(name, line, whole, drawn)),
             )
@@ -218,5 +221,36 @@ impl RenderOnce for Glide {
         let fill =
             div().absolute().left_0().right_0().h(self.height).rounded(theme.radius_small).bg(theme.selected);
         motion::spring(fill, self.id, self.top.into(), |fill, top| fill.top(px(top)))
+    }
+}
+
+/// How far a fallback font, such as the one for emoji, moves the baseline down: GPUI centres the tallest font of a
+/// line in it.
+fn sunk(line: (Pixels, Pixels), plain: (Pixels, Pixels)) -> Pixels {
+    let ((ascent, descent), (plain_ascent, plain_descent)) = (line, plain);
+    ((ascent - plain_ascent) - (descent - plain_descent)) / 2.
+}
+
+/// The height of the name, and a line height that puts its baseline where a name without a fallback font has it.
+fn lines_of(name: &SharedString, window: &Window) -> (Pixels, Pixels) {
+    let style = window.text_style();
+    let (size, height) =
+        (style.font_size.to_pixels(window.rem_size()), style.line_height_in_pixels(window.rem_size()));
+    let system = window.text_system();
+    let line = system.layout_line(name.as_ref(), size, &[style.to_run(name.len())], None);
+    let plain = system.layout_line("x", size, &[style.to_run(1)], None);
+    (height, height - sunk((line.ascent, line.descent), (plain.ascent, plain.descent)) * 2.)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_taller_fallback_font_is_lifted_back_to_the_line_of_the_others() {
+        let plain = (px(14.21), px(4.41));
+        assert_eq!(sunk(plain, plain), px(0.));
+        assert_eq!(sunk((px(15.21), px(4.41)), plain), px(0.5));
+        assert_eq!(sunk((px(15.21), px(5.41)), plain), px(0.), "a deeper descent centres it again");
     }
 }

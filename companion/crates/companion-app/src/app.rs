@@ -98,6 +98,9 @@ pub struct App {
     unsaved: BTreeMap<&'static str, Value>,
     /// A save is on its way.
     saving: bool,
+    /// Saves of the look that were sent, and those that were answered.
+    ui_sent: u64,
+    ui_answered: u64,
     accounts: accounts::State,
     _events: Task<()>,
 }
@@ -165,6 +168,8 @@ impl App {
             early: vec![],
             unsaved: BTreeMap::new(),
             saving: false,
+            ui_sent: 0,
+            ui_answered: 0,
             accounts: accounts::State::default(),
             _events: queue,
         };
@@ -274,13 +279,28 @@ impl App {
         }
     }
 
+    /// After a list that was asked for once the last save was answered: a look it lacks never arrived.
+    fn save_ui_again(&mut self, cx: &mut Context<Self>) {
+        if self.early.is_empty() && !self.saving_ui() && self.ui != self.stored_ui {
+            self.save_ui(cx);
+        }
+    }
+
+    /// Whether a look is still to be saved, or its save was not answered yet.
+    fn saving_ui(&self) -> bool {
+        self.unsaved.contains_key(UiSettings::KEY) || self.ui_sent != self.ui_answered
+    }
+
     /// Takes over what the service has. Another setting that changes is no reason to: ours may still be on its way.
     fn read_ui(&mut self, cx: &mut Context<Self>) {
         let mut ui = UiSettings::read(self.store.setting(UiSettings::KEY));
         let same = ui == self.stored_ui;
         self.stored_ui = ui.clone();
+        if self.saving_ui() {
+            return;
+        }
         let early = std::mem::take(&mut self.early);
-        if (same && early.is_empty()) || self.unsaved.contains_key(UiSettings::KEY) {
+        if same && early.is_empty() {
             return;
         }
         early.iter().for_each(|change| change(&mut ui));
@@ -387,6 +407,7 @@ impl App {
     fn fetch_list(&mut self, list: Changes, cx: &mut Context<Self>) {
         self.loading |= list;
         let (daemon, since, link) = (self.daemon.clone(), self.store.revision(), self.links);
+        let settled = (list == Changes::SETTINGS && !self.saving_ui()).then_some(self.ui_sent);
         let computers = if list == Changes::NEEDS { self.computers() } else { vec![] };
         let asked = cx.background_spawn(async move { lists::fetch(&*daemon, list, computers, since).await });
         cx.spawn(async move |this, cx| {
@@ -399,6 +420,7 @@ impl App {
                     return;
                 }
                 this.loading -= list;
+                let listed = got.is_ok() && settled == Some(this.ui_sent);
                 let changes = match got {
                     Ok(snapshot) => {
                         this.loaded |= list;
@@ -407,6 +429,9 @@ impl App {
                     Err(_) => Changes::empty(),
                 };
                 this.changed(changes, cx);
+                if listed {
+                    this.save_ui_again(cx);
+                }
             });
         })
         .detach();
@@ -431,14 +456,15 @@ impl App {
         }
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAVE).await;
-            let Ok(saves) = this.update(cx, |this, cx| {
+            let Ok((ui, saves)) = this.update(cx, |this, cx| {
                 this.saving = false;
-                this.save_all(cx)
+                (this.unsaved.contains_key(UiSettings::KEY), this.save_all(cx))
             }) else {
                 return;
             };
             let not_sent = saves.await;
             let _ = this.update(cx, |this, cx| {
+                this.ui_answered += u64::from(ui);
                 // They go out with the next link, unless something newer takes their place.
                 for (key, value) in not_sent {
                     this.unsaved.entry(key).or_insert(value);
@@ -453,6 +479,7 @@ impl App {
 
     /// Gives what was not sent. What may have arrived is never sent twice.
     fn save_all(&mut self, cx: &mut Context<Self>) -> Task<Vec<(&'static str, Value)>> {
+        self.ui_sent += u64::from(self.unsaved.contains_key(UiSettings::KEY));
         let saves: Vec<_> = std::mem::take(&mut self.unsaved)
             .into_iter()
             .map(|(key, value)| {

@@ -172,6 +172,35 @@ fn a_menu_closes_with_its_button_and_beside_it(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_menu_whose_button_was_pressed_and_left_still_closes(cx: &mut TestAppContext) {
+    let (log, cx) = show(cx, |log, _, _| {
+        let log = log.clone();
+        div().child(Menu::new("menu", Button::chip("open", "Fruit"), move |_, _| fruit(&log)))
+    });
+    let held = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        click(cx, "Fruit");
+        let button = cx.update(|window, _| window.find("open").bounds().center());
+        cx.simulate_mouse_down(button, gpui_kit::MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        cx.simulate_mouse_up(point(px(500.), px(500.)), gpui_kit::MouseButton::Left, Default::default());
+        cx.run_until_parked();
+        cx.update(|window, cx| window.render_frame(cx));
+        assert!(there(cx, "Cherry"));
+    };
+    held(cx);
+    press(cx, "escape");
+    assert!(!there(cx, "Cherry") && focused(cx, "Fruit"), "Escape closes it");
+    held(cx);
+    cx.deactivate_window();
+    cx.run_until_parked();
+    cx.update(|window, cx| window.render_frame(cx));
+    assert!(!there(cx, "Cherry"), "so does another window");
+    assert!(take(&log).is_empty());
+}
+
+#[gpui_kit::test]
 fn a_menu_opens_inside_the_window(cx: &mut TestAppContext) {
     let (_, cx) = show(cx, |log, _, _| {
         let log = log.clone();
