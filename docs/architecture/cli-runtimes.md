@@ -30,6 +30,10 @@ CLI the user installed themselves untouched. Install and sign-in are audited (`c
 
 Signing in waits up to 5 minutes for the person in the browser (`LoginTimeout`). A sign-in that is cut off answers
 `timeout`, and one that the client cancels answers `canceled`; both stop the CLI and read the sign-in state again.
+On Windows the CLI runs in a job object, so stopping it also stops the programs it started, such as the real CLI
+behind the `.cmd` wrapper of an npm install. A program started in the first moment, before the CLI is in the job, can
+outlive it; the call then still returns at most 3 seconds later (`WaitDelay`). Elsewhere only the CLI itself is
+stopped, with the same limit on the wait.
 
 ## Terms
 Anthropic limits Claude subscription sign-in to ordinary individual use of the unmodified CLI. The Accounts page says so
