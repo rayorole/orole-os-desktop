@@ -41,20 +41,27 @@ impl Place {
     }
 
     /// Where to open the window on these screens, or `None` when its top is not on one of them any more.
+    /// It is made to fit the screen that holds most of its top.
     pub fn on(&self, screens: &[Bounds<Pixels>]) -> Option<WindowBounds> {
-        let width = self.width.max(SMALLEST.0);
-        let height = self.height.max(SMALLEST.1);
-        let top = Bounds::new(point(px(self.x), px(self.y)), size(px(width), HEIGHT));
-        let reachable = screens.iter().any(|screen| {
+        let top = Bounds::new(point(px(self.x), px(self.y)), size(px(self.width.max(SMALLEST.0)), HEIGHT));
+        let shared = |screen: &Bounds<Pixels>| {
             let shared = screen.intersect(&top);
-            f32::from(shared.size.width) >= GRIP && shared.size.height >= HEIGHT / 2.
-        });
-        let place = Bounds::new(point(px(self.x), px(self.y)), size(px(width), px(height)));
-        reachable.then_some(if self.maximized {
-            WindowBounds::Maximized(place)
-        } else {
-            WindowBounds::Windowed(place)
-        })
+            let reachable = f32::from(shared.size.width) >= GRIP && shared.size.height >= HEIGHT / 2.;
+            reachable.then(|| f32::from(shared.size.width) * f32::from(shared.size.height))
+        };
+        let screen = screens
+            .iter()
+            .filter_map(|screen| Some((shared(screen)?, screen)))
+            .max_by(|(one, _), (other, _)| one.total_cmp(other))?
+            .1;
+        let [left, upper, wide, high] =
+            [screen.origin.x, screen.origin.y, screen.size.width, screen.size.height].map(f32::from);
+        let width = self.width.min(wide).max(SMALLEST.0);
+        let height = self.height.min(high).max(SMALLEST.1);
+        let x = self.x.min(left + wide - width).max(left);
+        let y = self.y.min(upper + high - height).max(upper);
+        let place = Bounds::new(point(px(x), px(y)), size(px(width), px(height)));
+        Some(if self.maximized { WindowBounds::Maximized(place) } else { WindowBounds::Windowed(place) })
     }
 }
 
@@ -97,6 +104,30 @@ mod tests {
         assert_eq!(kept.on(&screens), Some(WindowBounds::Maximized(bounds)));
         assert_eq!(Place::of(WindowBounds::Maximized(bounds)), Some(kept));
         assert_eq!(Place::of(WindowBounds::Fullscreen(bounds)), None);
+    }
+
+    #[test]
+    fn a_window_larger_than_its_screen_is_made_to_fit() {
+        let laptop = [screen(0., 0., 1920., 1040.)];
+        let large = Place { x: 100., y: 100., width: 2400., height: 1300., maximized: false };
+        assert_eq!(large.on(&laptop), Some(WindowBounds::Windowed(laptop[0])));
+    }
+
+    #[test]
+    fn a_window_partly_off_its_screen_is_moved_onto_it() {
+        let both = [screen(0., 0., 1920., 1080.), screen(1920., 0., 2560., 1440.)];
+        let Some(WindowBounds::Windowed(left)) = place(-1000., 100.).on(&both) else {
+            panic!("not restored")
+        };
+        assert_eq!(left.origin, point(px(0.), px(100.)));
+        let Some(WindowBounds::Windowed(low)) = place(1500., 700.).on(&both[..1]) else {
+            panic!("not restored")
+        };
+        assert_eq!(low.origin, point(px(720.), px(320.)));
+        let Some(WindowBounds::Windowed(second)) = place(4000., 1000.).on(&both) else {
+            panic!("not restored")
+        };
+        assert_eq!(second, screen(3280., 680., 1200., 760.), "on the screen that holds most of its top");
     }
 
     #[test]

@@ -33,7 +33,7 @@ pub fn init(cx: &mut gpui_kit::App) {
 
 /// Where the window opens: where it was, when that is still on a screen.
 pub fn bounds(app: &Entity<App>, cx: &gpui_kit::App) -> WindowBounds {
-    let screens: Vec<_> = cx.displays().iter().map(|screen| screen.bounds()).collect();
+    let screens: Vec<_> = cx.displays().iter().map(|screen| screen.visible_bounds()).collect();
     let kept = app.read(cx).ui().window.and_then(|place| place.on(&screens));
     kept.unwrap_or_else(|| WindowBounds::Windowed(Bounds::centered(None, size(px(1280.), px(800.)), cx)))
 }
