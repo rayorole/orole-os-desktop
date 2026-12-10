@@ -1,9 +1,11 @@
 //! One line at the top when the service is gone, starts again, or is older than this app. What was typed stays.
 
+use std::time::Duration;
+
 use companion_client::LinkState;
 use gpui_kit::{
     AnyElement, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, Role, SharedString,
-    StatefulInteractiveElement, Styled, Subscription, Window, base::TestSupportExt, div, px,
+    StatefulInteractiveElement, Styled, Subscription, Task, Window, base::TestSupportExt, div, px,
 };
 
 use crate::{
@@ -13,10 +15,16 @@ use crate::{
     ui::{Button, Dialog, Mark, State, theme},
 };
 
+/// A link that is back sooner than this is not worth a line that moves the page.
+const LATE: Duration = Duration::from_millis(400);
+
 pub struct Trouble {
     app: Entity<App>,
     /// Before the first link, the app is only starting.
     was_ready: bool,
+    /// The link has been away for longer than [`LATE`].
+    late: bool,
+    waiting: Option<Task<()>>,
     /// The question about an older service comes by itself once.
     asked: bool,
     _follow: Subscription,
@@ -30,7 +38,8 @@ impl Trouble {
                 cx.notify();
             }
         });
-        let mut this = Self { app, was_ready: false, asked: false, _follow: follow };
+        let mut this =
+            Self { app, was_ready: false, late: false, waiting: None, asked: false, _follow: follow };
         this.follow(window, cx);
         this
     }
@@ -38,6 +47,22 @@ impl Trouble {
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let app = self.app.read(cx);
         self.was_ready |= matches!(app.link(), LinkState::Ready { .. });
+        let away = match app.link() {
+            LinkState::Connecting => self.was_ready,
+            LinkState::Restarting { .. } => true,
+            _ => false,
+        };
+        if !away {
+            (self.late, self.waiting) = (false, None);
+        } else if self.waiting.is_none() {
+            self.waiting = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(LATE).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.late = true;
+                    cx.notify();
+                });
+            }));
+        }
         if app.older_service().is_some() && !self.asked {
             self.asked = true;
             self.ask(window, cx);
@@ -128,10 +153,10 @@ impl Render for Trouble {
         let older = self.app.read(cx).older_service().is_some();
         let busy = || vec![Mark::new("trouble-mark", State::Running).small().into_any_element()];
         match link {
-            LinkState::Connecting if self.was_ready => {
+            LinkState::Connecting if self.was_ready && self.late => {
                 self.line("Connecting to the service again.".into(), false, busy(), cx)
             }
-            LinkState::Restarting { attempt } => {
+            LinkState::Restarting { attempt } if self.late => {
                 let said = format!("The service stopped. Starting it again ({attempt} of 3).");
                 self.line(said.into(), false, busy(), cx)
             }

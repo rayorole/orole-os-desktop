@@ -170,6 +170,8 @@ fn restarting_and_stopped_keep_what_was_typed(cx: &mut TestAppContext) {
     assert_eq!(test.lines(), 0);
     test.write("Half a tho");
     test.link(LinkState::Restarting { attempt: 1 });
+    assert_eq!(test.lines(), 0, "not for a moment only");
+    test.pass(400);
     assert_eq!(test.lines(), 1);
     test.sees("The service stopped. Starting it again (1 of 3).");
     test.link(LinkState::Stopped { reason: "The service stopped 3 times within a minute.".into() });
@@ -189,6 +191,23 @@ fn restarting_and_stopped_keep_what_was_typed(cx: &mut TestAppContext) {
     test.press("enter");
     test.pass(400);
     assert_eq!(test.calls::<chat::Send>()[0]["text"], "Half a thought");
+}
+
+#[gpui_kit::test]
+fn a_quick_restart_shows_no_line(cx: &mut TestAppContext) {
+    let mut test = open(daemon(json!({})), true, cx);
+    test.link(LinkState::Ready { version: companion_app::app::SERVICE_VERSION.into(), pid: 2 });
+    test.link(LinkState::Connecting);
+    test.link(LinkState::Restarting { attempt: 1 });
+    test.pass(200);
+    assert_eq!(test.lines(), 0);
+    test.link(LinkState::Ready { version: companion_app::app::SERVICE_VERSION.into(), pid: 3 });
+    test.pass(1000);
+    assert_eq!(test.lines(), 0, "and none after it is back");
+
+    test.link(LinkState::Connecting);
+    test.pass(400);
+    test.sees("Connecting to the service again.");
 }
 
 #[gpui_kit::test]
