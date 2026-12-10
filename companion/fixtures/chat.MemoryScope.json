@@ -1,0 +1,23 @@
+{
+  "full": {
+    "id": "shared:family",
+    "name": "Family",
+    "kind": "shared",
+    "count": 3,
+    "used": 250,
+    "limit": 2200,
+    "access": {
+      "scope": "shared:family",
+      "read": true,
+      "write": true
+    }
+  },
+  "zero": {
+    "id": "",
+    "name": "",
+    "kind": "",
+    "count": 0,
+    "used": 0,
+    "limit": 0
+  }
+}

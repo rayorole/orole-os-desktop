@@ -1,0 +1,938 @@
+{
+  "agents.answerInput": {
+    "full": {
+      "id": "task-1",
+      "requestId": "question-1",
+      "answers": [
+        {
+          "questionId": "q1",
+          "values": [
+            "sqlite"
+          ]
+        }
+      ],
+      "cancel": true
+    },
+    "zero": {
+      "id": "",
+      "requestId": "",
+      "answers": null,
+      "cancel": false
+    }
+  },
+  "agents.approve": {
+    "full": {
+      "id": "task-1",
+      "requestId": "perm-1",
+      "allow": true,
+      "reason": "Fine"
+    },
+    "zero": {
+      "id": "",
+      "requestId": "",
+      "allow": false,
+      "reason": ""
+    }
+  },
+  "agents.events": {
+    "full": {
+      "id": "task-1",
+      "after": 12,
+      "limit": 500
+    },
+    "zero": {
+      "id": "",
+      "after": 0,
+      "limit": 0
+    }
+  },
+  "agents.get": {
+    "full": {
+      "id": "task-1"
+    },
+    "zero": {
+      "id": ""
+    }
+  },
+  "agents.list": {
+    "full": {
+      "limit": 200,
+      "offset": 400
+    },
+    "zero": {
+      "limit": 0,
+      "offset": 0
+    }
+  },
+  "agents.options": {
+    "full": {
+      "machine": "local"
+    },
+    "zero": {
+      "machine": ""
+    }
+  },
+  "agents.remove": {
+    "full": {
+      "id": "task-1"
+    },
+    "zero": {
+      "id": ""
+    }
+  },
+  "agents.rename": {
+    "full": {
+      "id": "task-1",
+      "title": "Fix the login"
+    },
+    "zero": {
+      "id": "",
+      "title": ""
+    }
+  },
+  "agents.sendMessage": {
+    "full": {
+      "id": "task-1",
+      "text": "Add a test.",
+      "attachmentIds": [
+        "att-1"
+      ],
+      "model": "opus",
+      "reasoning": "high"
+    },
+    "zero": {
+      "id": "",
+      "text": "",
+      "attachmentIds": null,
+      "model": "",
+      "reasoning": ""
+    }
+  },
+  "agents.setPinned": {
+    "full": {
+      "id": "task-1",
+      "pinned": true
+    },
+    "zero": {
+      "id": "",
+      "pinned": false
+    }
+  },
+  "agents.start": {
+    "full": {
+      "kind": "claude",
+      "projectId": "project-1",
+      "machine": "local",
+      "reasoning": "high",
+      "dir": "C:\\Projects\\atlas",
+      "prompt": "The login fails.",
+      "attachmentIds": [
+        "att-1"
+      ],
+      "model": "opus",
+      "mode": "structured",
+      "command": "claude",
+      "title": "Fix the login",
+      "permissionMode": "yolo",
+      "confirmYolo": true,
+      "newWorktree": true,
+      "branch": "orole/fix-login",
+      "baseRef": "main",
+      "parentId": "task-0",
+      "group": "group-1",
+      "key": "key-1"
+    },
+    "zero": {
+      "kind": "",
+      "dir": "",
+      "prompt": "",
+      "model": "",
+      "mode": "",
+      "command": "",
+      "title": "",
+      "permissionMode": "",
+      "confirmYolo": false,
+      "newWorktree": false,
+      "branch": "",
+      "baseRef": "",
+      "parentId": "",
+      "group": "",
+      "key": ""
+    }
+  },
+  "agents.stop": {
+    "full": {
+      "id": "task-1"
+    },
+    "zero": {
+      "id": ""
+    }
+  },
+  "agents.transcript": {
+    "full": {
+      "id": "task-1",
+      "limit": 500
+    },
+    "zero": {
+      "id": "",
+      "limit": 0
+    }
+  },
+  "automations.approvals.list": {
+    "full": {},
+    "zero": {}
+  },
+  "automations.approve": {
+    "full": {
+      "runId": "run-1",
+      "stepId": "ask",
+      "approved": true,
+      "note": "Go ahead"
+    },
+    "zero": {
+      "runId": "",
+      "stepId": "",
+      "approved": false,
+      "note": ""
+    }
+  },
+  "chat.attachments.begin": {
+    "full": {
+      "name": "notes.pdf",
+      "size": 2048
+    },
+    "zero": {
+      "name": "",
+      "size": 0
+    }
+  },
+  "chat.attachments.chunk": {
+    "full": {
+      "id": "att-1",
+      "seq": 1,
+      "dataBase64": "aGVsbG8="
+    },
+    "zero": {
+      "id": "",
+      "seq": 0,
+      "dataBase64": ""
+    }
+  },
+  "chat.attachments.commit": {
+    "full": {
+      "id": "att-1"
+    },
+    "zero": {
+      "id": ""
+    }
+  },
+  "chat.attachments.discard": {
+    "full": {
+      "id": "att-1"
+    },
+    "zero": {
+      "id": ""
+    }
+  },
+  "chat.attachments.read": {
+    "full": {
+      "id": "att-1"
+    },
+    "zero": {
+      "id": ""
+    }
+  },
+  "chat.bots.archive": {
+    "full": {
+      "id": "bot-1"
+    },
+    "zero": {
+      "id": ""
+    }
+  },
+  "chat.bots.export": {
+    "full": {
+      "id": "bot-1"
+    },
+    "zero": {
+      "id": ""
+    }
+  },
+  "chat.bots.get": {
+    "full": {
+      "id": "bot-1"
+    },
+    "zero": {
+      "id": ""
+    }
+  },
+  "chat.bots.import": {
+    "full": {
+      "version": 1,
+      "bot": {
+        "id": "bot-1",
+        "name": "Ada",
+        "avatar": "🦉",
+        "color": "blue",
+        "description": "Plans the week",
+        "instructions": "Be brief.",
+        "provider": "openrouter",
+        "model": "anthropic/claude-opus",
+        "reasoning": "high",
+        "config": {
+          "tools": [
+            {
+              "id": "web_search",
+              "params": {
+                "maxResults": 5
+              }
+            },
+            {
+              "id": "datetime"
+            }
+          ],
+          "mcpServers": [
+            "mcp-1"
+          ],
+          "skills": [
+            "weekly-report"
+          ],
+          "executive": true,
+          "codeTasks": true,
+          "computer": true,
+          "toolAccess": "write",
+          "tasks": {
+            "harness": "claude",
+            "model": "opus",
+            "reasoning": "auto",
+            "permissionMode": "auto"
+          },
+          "jarvis": {
+            "enabled": true,
+            "policy": "Only when the build is broken.",
+            "voiceId": "voice-1",
+            "ttsModel": "tts-1"
+          },
+          "memory": [
+            {
+              "scope": "user",
+              "read": true,
+              "write": true
+            }
+          ],
+          "limits": {
+            "maxSteps": 12,
+            "maxToolCalls": 40
+          },
+          "setup": true,
+          "pinned": true
+        }
+      }
+    },
+    "zero": {
+      "version": 0,
+      "bot": {
+        "id": "",
+        "name": "",
+        "avatar": "",
+        "color": "",
+        "description": "",
+        "instructions": "",
+        "provider": "",
+        "model": "",
+        "reasoning": "",
+        "config": {
+          "tools": null,
+          "mcpServers": null,
+          "skills": null,
+          "memory": null,
+          "limits": {
+            "maxSteps": 0,
+            "maxToolCalls": 0
+          }
+        }
+      }
+    }
+  },
+  "chat.bots.list": {
+    "full": {},
+    "zero": {}
+  },
+  "chat.bots.pin": {
+    "full": {
+      "id": "bot-1",
+      "pinned": true
+    },
+    "zero": {
+      "id": "",
+      "pinned": false
+    }
+  },
+  "chat.bots.save": {
+    "full": {
+      "id": "bot-1",
+      "name": "Ada",
+      "avatar": "🦉",
+      "color": "blue",
+      "description": "Plans the week",
+      "instructions": "Be brief.",
+      "provider": "openrouter",
+      "model": "anthropic/claude-opus",
+      "reasoning": "high",
+      "config": {
+        "tools": [
+          {
+            "id": "web_search",
+            "params": {
+              "maxResults": 5
+            }
+          },
+          {
+            "id": "datetime"
+          }
+        ],
+        "mcpServers": [
+          "mcp-1"
+        ],
+        "skills": [
+          "weekly-report"
+        ],
+        "executive": true,
+        "codeTasks": true,
+        "computer": true,
+        "toolAccess": "write",
+        "tasks": {
+          "harness": "claude",
+          "model": "opus",
+          "reasoning": "auto",
+          "permissionMode": "auto"
+        },
+        "jarvis": {
+          "enabled": true,
+          "policy": "Only when the build is broken.",
+          "voiceId": "voice-1",
+          "ttsModel": "tts-1"
+        },
+        "memory": [
+          {
+            "scope": "user",
+            "read": true,
+            "write": true
+          }
+        ],
+        "limits": {
+          "maxSteps": 12,
+          "maxToolCalls": 40
+        },
+        "setup": true,
+        "pinned": true
+      }
+    },
+    "zero": {
+      "id": "",
+      "name": "",
+      "avatar": "",
+      "color": "",
+      "description": "",
+      "instructions": "",
+      "provider": "",
+      "model": "",
+      "reasoning": "",
+      "config": {
+        "tools": null,
+        "mcpServers": null,
+        "skills": null,
+        "memory": null,
+        "limits": {
+          "maxSteps": 0,
+          "maxToolCalls": 0
+        }
+      }
+    }
+  },
+  "chat.cancel": {
+    "full": {
+      "id": "bot-1"
+    },
+    "zero": {
+      "id": ""
+    }
+  },
+  "chat.clear": {
+    "full": {
+      "id": "bot-1"
+    },
+    "zero": {
+      "id": ""
+    }
+  },
+  "chat.draft.send": {
+    "full": {
+      "draftId": "draft-1",
+      "bot": {
+        "id": "bot-1",
+        "name": "Ada",
+        "avatar": "🦉",
+        "color": "blue",
+        "description": "Plans the week",
+        "instructions": "Be brief.",
+        "provider": "openrouter",
+        "model": "anthropic/claude-opus",
+        "reasoning": "high",
+        "config": {
+          "tools": [
+            {
+              "id": "web_search",
+              "params": {
+                "maxResults": 5
+              }
+            },
+            {
+              "id": "datetime"
+            }
+          ],
+          "mcpServers": [
+            "mcp-1"
+          ],
+          "skills": [
+            "weekly-report"
+          ],
+          "executive": true,
+          "codeTasks": true,
+          "computer": true,
+          "toolAccess": "write",
+          "tasks": {
+            "harness": "claude",
+            "model": "opus",
+            "reasoning": "auto",
+            "permissionMode": "auto"
+          },
+          "jarvis": {
+            "enabled": true,
+            "policy": "Only when the build is broken.",
+            "voiceId": "voice-1",
+            "ttsModel": "tts-1"
+          },
+          "memory": [
+            {
+              "scope": "user",
+              "read": true,
+              "write": true
+            }
+          ],
+          "limits": {
+            "maxSteps": 12,
+            "maxToolCalls": 40
+          },
+          "setup": true,
+          "pinned": true
+        }
+      },
+      "history": [
+        {
+          "role": "user",
+          "text": "Hi"
+        }
+      ],
+      "text": "Plan my week"
+    },
+    "zero": {
+      "draftId": "",
+      "bot": {
+        "id": "",
+        "name": "",
+        "avatar": "",
+        "color": "",
+        "description": "",
+        "instructions": "",
+        "provider": "",
+        "model": "",
+        "reasoning": "",
+        "config": {
+          "tools": null,
+          "mcpServers": null,
+          "skills": null,
+          "memory": null,
+          "limits": {
+            "maxSteps": 0,
+            "maxToolCalls": 0
+          }
+        }
+      },
+      "history": null,
+      "text": ""
+    }
+  },
+  "chat.knowledge.add": {
+    "full": {
+      "botId": "bot-1",
+      "attachmentId": "att-1"
+    },
+    "zero": {
+      "botId": "",
+      "attachmentId": ""
+    }
+  },
+  "chat.knowledge.list": {
+    "full": {
+      "id": "bot-1"
+    },
+    "zero": {
+      "id": ""
+    }
+  },
+  "chat.knowledge.remove": {
+    "full": {
+      "botId": "bot-1",
+      "attachmentId": "att-1"
+    },
+    "zero": {
+      "botId": "",
+      "attachmentId": ""
+    }
+  },
+  "chat.memory.entries.delete": {
+    "full": {
+      "id": "mem-1"
+    },
+    "zero": {
+      "id": ""
+    }
+  },
+  "chat.memory.entries.list": {
+    "full": {
+      "scope": "user",
+      "kind": "fact",
+      "includePending": true,
+      "includeInvalidated": true,
+      "query": "coffee",
+      "limit": 100
+    },
+    "zero": {
+      "scope": "",
+      "kind": "",
+      "includePending": false,
+      "includeInvalidated": false,
+      "query": "",
+      "limit": 0
+    }
+  },
+  "chat.memory.entries.save": {
+    "full": {
+      "id": "mem-1",
+      "scope": "user",
+      "kind": "fact",
+      "text": "Likes coffee."
+    },
+    "zero": {
+      "id": "",
+      "scope": "",
+      "kind": "",
+      "text": ""
+    }
+  },
+  "chat.memory.pending.resolve": {
+    "full": {
+      "id": "mem-1",
+      "approve": true
+    },
+    "zero": {
+      "id": "",
+      "approve": false
+    }
+  },
+  "chat.memory.scopes.create": {
+    "full": {
+      "name": "Family"
+    },
+    "zero": {
+      "name": ""
+    }
+  },
+  "chat.memory.scopes.delete": {
+    "full": {
+      "id": "shared:family"
+    },
+    "zero": {
+      "id": ""
+    }
+  },
+  "chat.memory.scopes.list": {
+    "full": {
+      "id": "bot-1"
+    },
+    "zero": {
+      "id": ""
+    }
+  },
+  "chat.messages.list": {
+    "full": {
+      "botId": "bot-1",
+      "beforeSeq": 7,
+      "limit": 50
+    },
+    "zero": {
+      "botId": "",
+      "beforeSeq": 0,
+      "limit": 0
+    }
+  },
+  "chat.queue.cancel": {
+    "full": {
+      "botId": "bot-1",
+      "messageId": "msg-1"
+    },
+    "zero": {
+      "botId": "",
+      "messageId": ""
+    }
+  },
+  "chat.queue.pause": {
+    "full": {
+      "id": "bot-1"
+    },
+    "zero": {
+      "id": ""
+    }
+  },
+  "chat.queue.resume": {
+    "full": {
+      "id": "bot-1"
+    },
+    "zero": {
+      "id": ""
+    }
+  },
+  "chat.regenerate": {
+    "full": {
+      "botId": "bot-1",
+      "messageId": "msg-1"
+    },
+    "zero": {
+      "botId": "",
+      "messageId": ""
+    }
+  },
+  "chat.send": {
+    "full": {
+      "botId": "bot-1",
+      "text": "Plan my week",
+      "attachmentIds": [
+        "att-1"
+      ],
+      "mode": "research",
+      "mentions": [
+        "bot-2"
+      ],
+      "skills": [
+        "weekly-report"
+      ],
+      "integrations": [
+        "mcp-1"
+      ],
+      "clientNonce": "nonce-1"
+    },
+    "zero": {
+      "botId": "",
+      "text": "",
+      "attachmentIds": null,
+      "mode": "",
+      "clientNonce": ""
+    }
+  },
+  "chat.signals.delete": {
+    "full": {
+      "botId": "bot-1",
+      "key": "signal-1"
+    },
+    "zero": {
+      "botId": "",
+      "key": ""
+    }
+  },
+  "chat.signals.list": {
+    "full": {
+      "id": "bot-1"
+    },
+    "zero": {
+      "id": ""
+    }
+  },
+  "chat.skills.pending.get": {
+    "full": {
+      "id": "proposal-1"
+    },
+    "zero": {
+      "id": ""
+    }
+  },
+  "chat.skills.pending.resolve": {
+    "full": {
+      "id": "proposal-1",
+      "approve": true
+    },
+    "zero": {
+      "id": "",
+      "approve": false
+    }
+  },
+  "chat.tools.list": {
+    "full": {
+      "provider": "openrouter",
+      "model": "anthropic/claude-opus"
+    },
+    "zero": {
+      "provider": "",
+      "model": ""
+    }
+  },
+  "daemon.health": {
+    "full": {},
+    "zero": {}
+  },
+  "daemon.shutdown": {
+    "full": {},
+    "zero": {}
+  },
+  "llm.defaults.get": {
+    "full": {},
+    "zero": {}
+  },
+  "llm.defaults.set": {
+    "full": {
+      "chatModel": "openrouter/anthropic/claude-opus",
+      "memoryModel": "openai/gpt-5-mini"
+    },
+    "zero": {
+      "chatModel": "",
+      "memoryModel": ""
+    }
+  },
+  "llm.models": {
+    "full": {
+      "id": "openrouter"
+    },
+    "zero": {
+      "id": ""
+    }
+  },
+  "llm.providers.list": {
+    "full": {},
+    "zero": {}
+  },
+  "policy.pending": {
+    "full": {},
+    "zero": {}
+  },
+  "policy.resolve": {
+    "full": {
+      "id": "approval-1",
+      "allow": true,
+      "remember": true
+    },
+    "zero": {
+      "id": "",
+      "allow": false,
+      "remember": false
+    }
+  },
+  "projects.add": {
+    "full": {
+      "path": "C:\\Projects\\atlas"
+    },
+    "zero": {
+      "path": ""
+    }
+  },
+  "projects.create": {
+    "full": {
+      "name": "atlas",
+      "path": "C:\\Projects\\atlas"
+    },
+    "zero": {
+      "name": "",
+      "path": ""
+    }
+  },
+  "projects.list": {
+    "full": {},
+    "zero": {}
+  },
+  "projects.open": {
+    "full": {
+      "id": "project-1"
+    },
+    "zero": {
+      "id": ""
+    }
+  },
+  "projects.remove": {
+    "full": {
+      "id": "project-1"
+    },
+    "zero": {
+      "id": ""
+    }
+  },
+  "projects.setWorktreeRoot": {
+    "full": {
+      "id": "project-1",
+      "root": "C:\\Projects\\worktrees"
+    },
+    "zero": {
+      "id": "",
+      "root": ""
+    }
+  },
+  "sandbox.handoff": {
+    "full": {
+      "botId": "bot-1"
+    },
+    "zero": {
+      "botId": ""
+    }
+  },
+  "search.providers": {
+    "full": {},
+    "zero": {}
+  },
+  "search.query": {
+    "full": {
+      "query": "main",
+      "providers": [
+        "files:local"
+      ],
+      "limit": 20
+    },
+    "zero": {
+      "query": "",
+      "providers": null,
+      "limit": 0
+    }
+  },
+  "settings.list": {
+    "full": {},
+    "zero": {}
+  },
+  "settings.set": {
+    "full": {
+      "key": "sound",
+      "value": {
+        "uiEnabled": true,
+        "volume": 0.35
+      }
+    },
+    "zero": {
+      "key": "",
+      "value": null
+    }
+  },
+  "worktrees.list": {
+    "full": {
+      "projectId": "project-1"
+    },
+    "zero": {
+      "projectId": ""
+    }
+  }
+}

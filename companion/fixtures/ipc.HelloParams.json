@@ -1,0 +1,14 @@
+{
+  "full": {
+    "minVersion": 1,
+    "version": 1,
+    "token": "example-token",
+    "client": "companion"
+  },
+  "zero": {
+    "minVersion": 0,
+    "version": 0,
+    "token": "",
+    "client": ""
+  }
+}

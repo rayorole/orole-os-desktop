@@ -1,0 +1,12 @@
+{
+  "full": {
+    "version": 1,
+    "daemonVersion": "1.2.3",
+    "pid": 4321
+  },
+  "zero": {
+    "version": 0,
+    "daemonVersion": "",
+    "pid": 0
+  }
+}

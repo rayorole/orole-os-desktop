@@ -1,0 +1,28 @@
+{
+  "full": {
+    "version": "1.2.3",
+    "pid": 4321,
+    "startedAt": "2026-01-01T00:00:00.123Z",
+    "uptimeSec": 3600,
+    "dbVersion": 120,
+    "platform": "windows/amd64",
+    "goVersion": "go1.27.0",
+    "goroutines": 42,
+    "memAllocMB": 12.5,
+    "terminals": 2,
+    "protocolVersion": 1
+  },
+  "zero": {
+    "version": "",
+    "pid": 0,
+    "startedAt": "0001-01-01T00:00:00Z",
+    "uptimeSec": 0,
+    "dbVersion": 0,
+    "platform": "",
+    "goVersion": "",
+    "goroutines": 0,
+    "memAllocMB": 0,
+    "terminals": 0,
+    "protocolVersion": 0
+  }
+}

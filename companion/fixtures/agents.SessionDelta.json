@@ -1,0 +1,65 @@
+{
+  "full": {
+    "id": "task-1",
+    "updatedAt": "2026-01-01T00:00:01.123Z",
+    "activity": "bun test",
+    "tail": "18 passed",
+    "lastMessage": "The test passes now.",
+    "agentSessionId": "cli-session-1",
+    "model": "opus",
+    "transcriptRef": "C:\\Projects\\transcript.jsonl",
+    "files": 3,
+    "additions": 40,
+    "deletions": 0,
+    "toolCalls": 9,
+    "failedTools": 1,
+    "tokens": 1800,
+    "billed": {
+      "input": 900,
+      "output": 300,
+      "cacheRead": 15000,
+      "cacheWrite": 600,
+      "reasoning": 100,
+      "total": 16800,
+      "work": 1800,
+      "costUsd": 0.42,
+      "unpriced": [
+        "claude/opus"
+      ]
+    },
+    "usage": {
+      "source": "claude",
+      "inputTokens": 900,
+      "outputTokens": 300,
+      "cachedTokens": 15000,
+      "contextTokens": 16200,
+      "contextWindow": 200000,
+      "at": "2026-01-01T00:00:00.123Z",
+      "breakdown": {
+        "model": "opus",
+        "usedTokens": 16200,
+        "windowTokens": 200000,
+        "autoCompactTokens": 160000,
+        "categories": [
+          {
+            "name": "Memory files",
+            "tokens": 1200,
+            "kind": "used",
+            "items": [
+              {
+                "name": "AGENTS.md",
+                "detail": "Project",
+                "tokens": 1200
+              }
+            ]
+          }
+        ],
+        "at": "2026-01-01T00:00:00.123Z"
+      }
+    }
+  },
+  "zero": {
+    "id": "",
+    "updatedAt": "0001-01-01T00:00:00Z"
+  }
+}

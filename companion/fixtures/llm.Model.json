@@ -1,0 +1,35 @@
+{
+  "full": {
+    "id": "anthropic/claude-opus",
+    "name": "Claude Opus",
+    "caps": {
+      "tools": true,
+      "vision": true,
+      "pdf": true,
+      "reasoning": true,
+      "hostedTools": [
+        "web_search"
+      ],
+      "deepResearch": true,
+      "contextWindow": 200000
+    },
+    "reasoning": [
+      "low",
+      "high"
+    ]
+  },
+  "zero": {
+    "id": "",
+    "name": "",
+    "caps": {
+      "tools": false,
+      "vision": false,
+      "pdf": false,
+      "reasoning": false,
+      "hostedTools": null,
+      "deepResearch": false,
+      "contextWindow": 0
+    },
+    "reasoning": null
+  }
+}

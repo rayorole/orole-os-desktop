@@ -1,0 +1,25 @@
+{
+  "full": {
+    "yoloDisabled": true,
+    "aiTitlesDisabled": true,
+    "defaultPermissionMode": "auto",
+    "botYolo": true,
+    "botAutoApprove": true,
+    "botToolAccess": "read",
+    "botTasks": {
+      "harness": "claude",
+      "model": "opus",
+      "reasoning": "auto",
+      "permissionMode": "auto"
+    }
+  },
+  "zero": {
+    "yoloDisabled": false,
+    "aiTitlesDisabled": false,
+    "defaultPermissionMode": "",
+    "botYolo": false,
+    "botAutoApprove": false,
+    "botToolAccess": "",
+    "botTasks": {}
+  }
+}

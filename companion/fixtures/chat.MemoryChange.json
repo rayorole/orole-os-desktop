@@ -1,0 +1,8 @@
+{
+  "full": {
+    "scope": "bot:bot-1"
+  },
+  "zero": {
+    "scope": ""
+  }
+}

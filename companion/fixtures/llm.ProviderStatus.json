@@ -1,0 +1,22 @@
+{
+  "full": {
+    "id": "openrouter",
+    "name": "OpenRouter",
+    "kind": "builtin",
+    "connected": true,
+    "keyHint": "ab12",
+    "valid": true,
+    "error": "The key was rejected.",
+    "account": {
+      "label": "Personal",
+      "remaining": 4.25,
+      "limit": 10.5
+    }
+  },
+  "zero": {
+    "id": "",
+    "name": "",
+    "kind": "",
+    "connected": false
+  }
+}

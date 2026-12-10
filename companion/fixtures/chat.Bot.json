@@ -1,0 +1,94 @@
+{
+  "full": {
+    "id": "bot-1",
+    "name": "Ada",
+    "avatar": "🦉",
+    "color": "blue",
+    "description": "Plans the week",
+    "instructions": "Be brief.",
+    "provider": "openrouter",
+    "model": "anthropic/claude-opus",
+    "reasoning": "high",
+    "config": {
+      "tools": [
+        {
+          "id": "web_search",
+          "params": {
+            "maxResults": 5
+          }
+        },
+        {
+          "id": "datetime"
+        }
+      ],
+      "mcpServers": [
+        "mcp-1"
+      ],
+      "skills": [
+        "weekly-report"
+      ],
+      "executive": true,
+      "codeTasks": true,
+      "computer": true,
+      "toolAccess": "write",
+      "tasks": {
+        "harness": "claude",
+        "model": "opus",
+        "reasoning": "auto",
+        "permissionMode": "auto"
+      },
+      "jarvis": {
+        "enabled": true,
+        "policy": "Only when the build is broken.",
+        "voiceId": "voice-1",
+        "ttsModel": "tts-1"
+      },
+      "memory": [
+        {
+          "scope": "user",
+          "read": true,
+          "write": true
+        }
+      ],
+      "limits": {
+        "maxSteps": 12,
+        "maxToolCalls": 40
+      },
+      "setup": true,
+      "pinned": true
+    },
+    "createdAt": 1767225600123,
+    "updatedAt": 1767225601123,
+    "running": true,
+    "lastMessage": {
+      "role": "assistant",
+      "text": "Which day suits you?",
+      "at": 1767225602123,
+      "awaiting": true
+    }
+  },
+  "zero": {
+    "id": "",
+    "name": "",
+    "avatar": "",
+    "color": "",
+    "description": "",
+    "instructions": "",
+    "provider": "",
+    "model": "",
+    "reasoning": "",
+    "config": {
+      "tools": null,
+      "mcpServers": null,
+      "skills": null,
+      "memory": null,
+      "limits": {
+        "maxSteps": 0,
+        "maxToolCalls": 0
+      }
+    },
+    "createdAt": 0,
+    "updatedAt": 0,
+    "running": false
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "full": {
+    "machine": "local",
+    "harnesses": [
+      {
+        "id": "claude",
+        "name": "Claude Code",
+        "available": true,
+        "executable": "C:\\Tools\\claude.exe",
+        "version": "2.1.0",
+        "reasoning": [
+          "low",
+          "high"
+        ],
+        "customModel": true,
+        "modes": [
+          "structured",
+          "terminal"
+        ],
+        "structured": true,
+        "interactive": true,
+        "unavailableReason": "Not signed in.",
+        "models": [
+          {
+            "id": "opus",
+            "name": "Opus",
+            "reasoning": [
+              "low",
+              "high"
+            ],
+            "default": true
+          }
+        ],
+        "permissionModes": [
+          {
+            "mode": "auto",
+            "available": true,
+            "approximated": true,
+            "detail": "Runs in a sandbox."
+          }
+        ]
+      }
+    ],
+    "projects": [
+      {
+        "id": "project-1",
+        "name": "atlas",
+        "path": "C:\\Projects\\atlas",
+        "machine": "local",
+        "git": true
+      }
+    ],
+    "directories": [
+      {
+        "path": "C:\\Projects\\atlas",
+        "name": "atlas",
+        "git": true
+      }
+    ],
+    "worktree": true,
+    "unavailableReason": "The machine is offline."
+  },
+  "zero": {
+    "machine": "",
+    "harnesses": null,
+    "projects": null,
+    "directories": null,
+    "worktree": false,
+    "unavailableReason": ""
+  }
+}

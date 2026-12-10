@@ -1,0 +1,45 @@
+{
+  "pipe": "\\\\.\\pipe\\orole-daemon-\u003cSID\u003e-\u003chash\u003e",
+  "folders": [
+    {
+      "dir": "C:\\Orole",
+      "hash": "7cc9a9bed000"
+    },
+    {
+      "dir": "C:\\Orole\\",
+      "hash": "7cc9a9bed000"
+    },
+    {
+      "dir": "c:\\oROLE",
+      "hash": "7cc9a9bed000"
+    },
+    {
+      "dir": "C:/Orole/",
+      "hash": "7cc9a9bed000"
+    },
+    {
+      "dir": "C:\\Other\\..\\.\\Orole",
+      "hash": "7cc9a9bed000"
+    },
+    {
+      "dir": "C:\\Orole.",
+      "hash": "7cc9a9bed000"
+    },
+    {
+      "dir": "C:\\Data\\\\Été à Liège\\Orole",
+      "hash": "642c6ef1cb3a"
+    },
+    {
+      "dir": "D:\\İSTANBUL\\ΟΔΟΣ",
+      "hash": "8e2ae95b6e6f"
+    },
+    {
+      "dir": "C:\\日本語 😀\\Orole",
+      "hash": "b98d29fe97b8"
+    },
+    {
+      "dir": "\\\\SERVER\\Share\\Orole\\",
+      "hash": "051c114fd38f"
+    }
+  ]
+}
