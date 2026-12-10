@@ -143,3 +143,4 @@ Rules: one connection, one dial at a time, `ipc.token` read again for each dial 
 - [ ] **Step 2 to 3:** Run, implement. One copy per data folder through a named mutex and a per-user pipe with the data folder's hash. Close hides to the tray. Keys of design 7.10.
 - [ ] **Step 4:** Measure the master plan's targets on the release build with the trial's script: start, back from the tray, idle, Home moving, memory. Add the numbers to `docs/research/companion-gpui-trial.md` under "Phase 2".
 - [ ] **Step 5:** Commits, AGENTS.md section for `companion/`, decision record replacing 0001, CHANGELOG.
+- Known gap, for the chat of phase 3: a message found by search opens its bot at its latest message. Open it at the found message with `chat.messages.around` once the chat view exists.
