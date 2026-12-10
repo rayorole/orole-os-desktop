@@ -4,6 +4,7 @@ mod endpoint;
 #[cfg(feature = "test-support")]
 mod fake;
 mod launch;
+mod limits;
 mod link;
 
 use std::time::Duration;
@@ -15,6 +16,7 @@ use serde_json::Value;
 pub use endpoint::{data_dir, endpoint};
 #[cfg(feature = "test-support")]
 pub use fake::Fake;
+pub use limits::Limits;
 pub use link::{Client, Config};
 
 /// Code of a call whose link was lost after it was sent: it may have run, so never repeat it unasked.

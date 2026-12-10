@@ -2,8 +2,9 @@
 
 use std::{
     fs, io,
+    os::windows::process::CommandExt,
     path::{Path, PathBuf},
-    process,
+    process::{self, Child, Command, Stdio},
     sync::{
         Arc,
         atomic::{AtomicU32, Ordering},
@@ -12,14 +13,16 @@ use std::{
 };
 
 use async_channel::Receiver;
-use companion_client::{Client, ClientEvent, Config, LinkState, endpoint};
+use companion_client::{Client, ClientEvent, Config, Limits, LinkState, endpoint};
 use companion_protocol::DaemonEvent;
 use serde_json::{Value, json};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::windows::named_pipe::{NamedPipeServer, ServerOptions},
+    task::JoinHandle,
     time::timeout,
 };
+use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 pub const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -64,11 +67,20 @@ impl Home {
     }
 
     pub fn client(&self, daemon_exe: impl AsRef<Path>) -> (Arc<Client>, Receiver<ClientEvent>) {
-        Client::start(Config {
+        self.client_with(daemon_exe, Limits::default())
+    }
+
+    pub fn client_with(
+        &self,
+        daemon_exe: impl AsRef<Path>,
+        limits: Limits,
+    ) -> (Arc<Client>, Receiver<ClientEvent>) {
+        let config = Config {
             data_dir: self.0.clone(),
             daemon_exe: Some(daemon_exe.as_ref().into()),
             app_version: "9.8.7".into(),
-        })
+        };
+        Client::start_with(config, limits)
     }
 
     /// A client whose service runs already, so that nothing may be started.
@@ -80,6 +92,32 @@ impl Home {
 impl Drop for Home {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The process of a service that runs already, ended with the test whatever happens.
+pub struct OldProcess(Child);
+
+impl OldProcess {
+    pub fn start() -> Self {
+        let mut command = Command::new("ping");
+        command.args(["-n", "60", "127.0.0.1"]).stdout(Stdio::null()).creation_flags(CREATE_NO_WINDOW);
+        Self(command.spawn().unwrap())
+    }
+
+    pub fn id(&self) -> u32 {
+        self.0.id()
+    }
+
+    pub fn end(&mut self) {
+        let _ = self.0.kill();
+        self.0.wait().unwrap();
+    }
+}
+
+impl Drop for OldProcess {
+    fn drop(&mut self) {
+        self.end();
     }
 }
 
@@ -99,6 +137,20 @@ impl Service {
         timeout(PATIENCE, self.next.connect()).await.expect("nobody connected").unwrap();
         let next = ServerOptions::new().create(&self.name).unwrap();
         Connection(BufReader::new(std::mem::replace(&mut self.next, next)))
+    }
+
+    /// Accepts every client. The first gets no answer, the next half of one, and so on.
+    pub fn stay_silent(mut self) -> JoinHandle<()> {
+        tokio::spawn(async move {
+            let mut links = Vec::new();
+            loop {
+                let mut link = self.accept().await;
+                if links.len() % 2 == 1 {
+                    let _ = link.0.get_mut().write_all(b"{\"id\":1,\"result\":").await;
+                }
+                links.push(link);
+            }
+        })
     }
 
     /// Accepts one client and answers its hello and subscribe.
@@ -139,8 +191,11 @@ impl Connection {
     }
 
     pub async fn send_text(&mut self, line: &str) {
-        let line = format!("{line}\n");
-        timeout(PATIENCE, self.0.get_mut().write_all(line.as_bytes()))
+        self.send_bytes(format!("{line}\n").as_bytes()).await;
+    }
+
+    pub async fn send_bytes(&mut self, bytes: &[u8]) {
+        timeout(PATIENCE, self.0.get_mut().write_all(bytes))
             .await
             .expect("the client does not read")
             .unwrap();

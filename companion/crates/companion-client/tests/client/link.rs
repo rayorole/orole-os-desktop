@@ -1,12 +1,9 @@
 //! The client against a pipe served by the test.
 
-use std::{
-    process::{Command, Stdio},
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
-use crate::service::{Home, PATIENCE, Service, next_daemon, next_link, ready};
-use companion_client::{Client, DISCONNECTED, Daemon, LinkState, NOT_SENT, call};
+use crate::service::{Home, OldProcess, PATIENCE, Service, next_daemon, next_link, ready};
+use companion_client::{Client, DISCONNECTED, Daemon, Limits, LinkState, NOT_SENT, call};
 use companion_protocol::{DaemonEvent, Empty, Id, MAX_FRAME, RpcError, agents, chat, daemon::HealthGet};
 use serde_json::{Value, json};
 use tokio::time::{sleep, timeout};
@@ -240,9 +237,12 @@ async fn a_missing_program_is_named() {
 #[tokio::test]
 async fn restart_waits_until_the_old_process_has_ended() {
     let home = Home::new();
-    let mut old = Command::new("ping").args(["-n", "60", "127.0.0.1"]).stdout(Stdio::null()).spawn().unwrap();
+    let mut old = OldProcess::start();
     let mut service = Service::listen(&home);
-    let (client, events) = home.client(home.program("@ping -n 4 127.0.0.1 >nul"));
+    // It may take longer to stop than a service may take to answer.
+    let answer = Duration::from_secs(2);
+    let limits = Limits { answer, ..Default::default() };
+    let (client, events) = home.client_with(home.program("@ping -n 4 127.0.0.1 >nul"), limits);
     let mut link = service.welcome(old.id()).await;
     assert_eq!(next_link(&events).await, LinkState::Connecting);
     assert_eq!(next_link(&events).await, ready(old.id()));
@@ -259,11 +259,10 @@ async fn restart_waits_until_the_old_process_has_ended() {
     drop((service, link));
     assert!(open.await.unwrap().unwrap_err().is(DISCONNECTED));
 
-    sleep(Duration::from_secs(1)).await;
-    let early = home.starts();
-    old.kill().unwrap();
-    old.wait().unwrap();
-    assert_eq!(early, [""; 0], "started beside the old process");
+    sleep(answer * 3 / 2).await;
+    assert_eq!(client.link(), LinkState::Restarting { attempt: 1 });
+    assert_eq!(home.starts(), [""; 0], "started beside the old process");
+    old.end();
 
     home.wait_for_starts(1).await;
     let mut service = Service::listen(&home);
@@ -271,6 +270,167 @@ async fn restart_waits_until_the_old_process_has_ended() {
     assert_eq!(next_link(&events).await, ready(0));
     let _later = ask(&client, "later");
     assert_eq!(link.request().await["method"], "later", "pressing twice restarts once");
+}
+
+#[tokio::test]
+async fn an_old_process_that_does_not_end_is_named() {
+    let home = Home::new();
+    let mut old = OldProcess::start();
+    let mut service = Service::listen(&home);
+    let limits = Limits { stop: Duration::from_millis(300), ..Default::default() };
+    let (client, events) = home.client_with(home.program("@ping -n 4 127.0.0.1 >nul"), limits);
+    let mut link = service.welcome(old.id()).await;
+    while next_link(&events).await != ready(old.id()) {}
+    client.restart();
+    link.request().await;
+    drop((service, link));
+
+    let stopped = LinkState::Stopped { reason: "The old service is still stopping.".into() };
+    while next_link(&events).await != stopped {}
+    // Trying again does not start a second one either.
+    client.restart();
+    assert_eq!(next_link(&events).await, LinkState::Connecting);
+    assert_eq!(next_link(&events).await, stopped);
+    assert_eq!(home.starts(), [""; 0]);
+
+    old.end();
+    client.restart();
+    home.wait_for_starts(1).await;
+    let mut service = Service::listen(&home);
+    let _link = service.welcome(0).await;
+    while next_link(&events).await != ready(0) {}
+}
+
+#[tokio::test]
+async fn a_service_started_by_others_gets_its_own_time_after_the_old_one_ended() {
+    let home = Home::new();
+    let mut old = OldProcess::start();
+    let mut service = Service::listen(&home);
+    let answer = Duration::from_millis(500);
+    let limits = Limits { sign_on: answer / 2, answer, ..Default::default() };
+    let (client, events) = home.client_with(home.program(""), limits);
+    let mut link = service.welcome(old.id()).await;
+    while next_link(&events).await != ready(old.id()) {}
+    client.restart();
+    link.request().await;
+    drop(link);
+    let silence = service.stay_silent();
+    sleep(answer * 2).await;
+    assert_eq!(client.link(), LinkState::Restarting { attempt: 1 });
+
+    let ended = Instant::now();
+    old.end();
+    while !matches!(next_link(&events).await, LinkState::Stopped { .. }) {}
+    assert!(ended.elapsed() >= answer, "gave up after {:?}", ended.elapsed());
+    assert_eq!(home.starts(), [""; 0]);
+    silence.abort();
+}
+
+#[tokio::test]
+async fn a_service_that_ignores_shutdown_stays_in_use() {
+    let home = Home::new();
+    let old = OldProcess::start();
+    let mut service = Service::listen(&home);
+    let answer = Duration::from_millis(500);
+    let (client, events) = home.client_with(home.program(""), Limits { answer, ..Default::default() });
+    let mut link = service.welcome(old.id()).await;
+    assert_eq!(next_link(&events).await, LinkState::Connecting);
+    assert_eq!(next_link(&events).await, ready(old.id()));
+
+    let asked = Instant::now();
+    client.restart();
+    assert_eq!(link.request().await["method"], "daemon.shutdown");
+    assert_eq!(next_link(&events).await, LinkState::Restarting { attempt: 1 });
+    assert_eq!(link.try_request().await, None);
+    assert!(asked.elapsed() >= answer, "gave up after {:?}", asked.elapsed());
+
+    let mut link = service.welcome(old.id()).await;
+    assert_eq!(next_link(&events).await, ready(old.id()));
+    let _later = ask(&client, "later");
+    assert_eq!(link.request().await["method"], "later");
+    assert_eq!(home.starts(), [""; 0]);
+}
+
+#[tokio::test]
+async fn a_service_that_hangs_after_ignoring_shutdown_is_not_called_stopping() {
+    let home = Home::new();
+    let old = OldProcess::start();
+    let mut service = Service::listen(&home);
+    let answer = Duration::from_millis(500);
+    let limits = Limits { sign_on: answer / 2, answer, ..Default::default() };
+    let (client, events) = home.client_with(home.program(""), limits);
+    let mut link = service.welcome(old.id()).await;
+    while next_link(&events).await != ready(old.id()) {}
+    client.restart();
+    link.request().await;
+    assert_eq!(link.try_request().await, None);
+    let silence = service.stay_silent();
+    let stopped = LinkState::Stopped { reason: "The service is running but does not answer.".into() };
+    while next_link(&events).await != stopped {}
+    assert_eq!(home.starts(), [""; 0]);
+    silence.abort();
+}
+
+#[tokio::test]
+async fn a_service_that_never_answers_stops_the_search() {
+    let home = Home::new();
+    let service = Service::listen(&home);
+    let silence = service.stay_silent();
+    let answer = Duration::from_millis(500);
+    let limits = Limits { sign_on: answer / 2, answer, ..Default::default() };
+    let began = Instant::now();
+    let (_client, events) = home.client_with(home.program(""), limits);
+    assert_eq!(next_link(&events).await, LinkState::Connecting);
+    let stopped = LinkState::Stopped { reason: "The service is running but does not answer.".into() };
+    assert_eq!(next_link(&events).await, stopped);
+    assert!(began.elapsed() >= answer, "gave up after {:?}", began.elapsed());
+    assert_eq!(home.starts(), [""; 0]);
+    silence.abort();
+}
+
+#[tokio::test]
+async fn a_service_of_another_version_stops_the_search_at_once() {
+    let home = Home::new();
+    let mut service = Service::listen(&home);
+    let (client, events) = home.client(home.program(""));
+    let mut link = service.accept().await;
+    let hello = link.request().await;
+    link.refuse(&hello, "version_mismatch", "daemon speaks protocol 2").await;
+    assert_eq!(next_link(&events).await, LinkState::Connecting);
+    let LinkState::Stopped { reason } = next_link(&events).await else { panic!("{:?}", client.link()) };
+    assert!(reason.contains("daemon speaks protocol 2"), "{reason}");
+    assert_eq!(home.starts(), [""; 0]);
+
+    // The owner can replace the service and try again.
+    client.restart();
+    let _link = service.welcome(0).await;
+    assert_eq!(next_link(&events).await, LinkState::Connecting);
+    assert_eq!(next_link(&events).await, ready(0));
+}
+
+#[tokio::test]
+async fn a_peer_that_hangs_up_after_the_sign_on_is_not_dialled_in_a_loop() {
+    let home = Home::new();
+    let mut service = Service::listen(&home);
+    let pause = Duration::from_secs(1);
+    let (_client, _events) = home.client_only();
+    drop(service.welcome(0).await);
+    let first = Instant::now();
+    drop(service.welcome(0).await);
+    assert!(first.elapsed() < pause, "the first reconnect took {:?}", first.elapsed());
+    for _ in 0..2 {
+        let lost = Instant::now();
+        drop(service.welcome(0).await);
+        assert!(lost.elapsed() >= pause, "dialled again after {:?}", lost.elapsed());
+    }
+
+    // A link that lasted makes up for it.
+    let link = service.welcome(0).await;
+    sleep(pause * 3 / 2).await;
+    let lost = Instant::now();
+    drop(link);
+    drop(service.welcome(0).await);
+    assert!(lost.elapsed() < pause, "the reconnect took {:?}", lost.elapsed());
 }
 
 #[tokio::test]
@@ -367,6 +527,21 @@ async fn late_answer_is_a_timeout_and_is_canceled() {
 }
 
 #[tokio::test]
+async fn a_timeout_without_end_is_possible() {
+    let home = Home::new();
+    let mut service = Service::listen(&home);
+    let (client, events) = home.client_only();
+    let mut link = service.welcome(0).await;
+    next_link(&events).await;
+    next_link(&events).await;
+    let call = tokio::spawn(client.call_raw("x", json!({}), Duration::MAX));
+    let request = link.request().await;
+    sleep(Duration::from_millis(50)).await;
+    link.answer(&request, json!(1)).await;
+    assert_eq!(call.await.unwrap(), Ok(json!(1)));
+}
+
+#[tokio::test]
 async fn too_large_request_is_not_sent() {
     let home = Home::new();
     let mut service = Service::listen(&home);
@@ -397,6 +572,45 @@ async fn unreadable_messages_do_not_end_the_link() {
     link.send(json!({ "event": "agents.removed", "data": { "id": "a" } })).await;
     assert_eq!(next_daemon(&events).await, DaemonEvent::Unknown { topic: "agents.updated".into() });
     assert_eq!(next_daemon(&events).await, DaemonEvent::AgentRemoved(Id::new("a")));
+}
+
+#[tokio::test]
+async fn an_unreadable_answer_fails_its_own_call_at_once() {
+    let home = Home::new();
+    let mut service = Service::listen(&home);
+    let (client, events) = home.client_only();
+    let mut link = service.welcome(0).await;
+    next_link(&events).await;
+    next_link(&events).await;
+
+    let other = ask(&client, "other");
+    let other_request = link.request().await;
+    // All three are lines that Go can write, or the start of one.
+    for rest in [&b"{\"n\":1e999}}"[..], b"\"private \xff\"}", b"{\"n\":"] {
+        let call = ask(&client, "odd");
+        let id = link.request().await["id"].to_string();
+        link.send_bytes(&[b"{\"id\":", id.as_bytes(), b",\"result\":", rest, b"\n"].concat()).await;
+        let answer = timeout(PATIENCE, call).await.expect("the call still waits").unwrap();
+        let unreadable = "The service answered, but the answer could not be read.";
+        assert_eq!(answer, Err(RpcError::new("bad_reply", unreadable)));
+    }
+    // Nothing was canceled, and the other call still gets its answer.
+    link.answer(&other_request, json!(1)).await;
+    assert_eq!(other.await.unwrap(), Ok(json!(1)));
+    let _later = ask(&client, "later");
+    assert_eq!(link.request().await["method"], "later");
+}
+
+#[tokio::test]
+async fn an_unreadable_sign_on_stops_the_search_at_once() {
+    let home = Home::new();
+    let mut service = Service::listen(&home);
+    let (_client, events) = home.client_only();
+    let mut link = service.accept().await;
+    let id = link.request().await["id"].to_string();
+    link.send_text(&format!("{{\"id\":{id},\"result\":{{\"pid\":1e999}}}}")).await;
+    assert_eq!(next_link(&events).await, LinkState::Connecting);
+    assert!(matches!(next_link(&events).await, LinkState::Stopped { .. }));
 }
 
 #[tokio::test]

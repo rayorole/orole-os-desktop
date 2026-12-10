@@ -36,15 +36,16 @@ use crate::{
     ClientEvent, DISCONNECTED, Daemon, LinkState, NOT_SENT,
     endpoint::{endpoint, full_path},
     launch::Process,
+    limits::Limits,
 };
 
-/// How long one sign-on may take.
-const SIGN_ON: Duration = Duration::from_secs(5);
 /// The daemon writes its token after it opens the pipe, so the token we read may be that of the last one.
 const TOKEN_GRACE: Duration = Duration::from_secs(5);
-/// How long a daemon may take to start, to answer or to stop.
-const PATIENCE: Duration = Duration::from_secs(30);
 const PAUSE: Duration = Duration::from_millis(50);
+/// When links are lost faster than this, there is a pause this long between them.
+const BETWEEN_LINKS: Duration = Duration::from_secs(1);
+/// Adding a very long time to a moment panics.
+const LONGEST_CALL: Duration = Duration::from_secs(365 * 24 * 60 * 60);
 
 const MAX_STARTS: usize = 3;
 const START_WINDOW: Duration = Duration::from_secs(60);
@@ -92,6 +93,10 @@ impl Client {
     /// Connects in the background, and starts the daemon if there is none. The receiver has no limit:
     /// the daemon hangs up on an app that does not keep up, so its messages wait here instead.
     pub fn start(config: Config) -> (Arc<Self>, Receiver<ClientEvent>) {
+        Self::start_with(config, Limits::default())
+    }
+
+    pub fn start_with(config: Config, limits: Limits) -> (Arc<Self>, Receiver<ClientEvent>) {
         let link = Link { state: LinkState::Connecting, requests: None };
         let shared = Arc::new(Shared { link: Mutex::new(link), last_id: AtomicU64::new(0) });
         let (events, receiver) = async_channel::unbounded();
@@ -99,6 +104,7 @@ impl Client {
         let (alive, dropped) = oneshot::channel();
         let keeper = Keeper {
             config,
+            limits,
             shared: shared.clone(),
             events,
             restarts: restart_requests,
@@ -106,6 +112,7 @@ impl Client {
             starts: Vec::new(),
             start_error: None,
             was_ready: false,
+            stopping: false,
         };
         let runtime = runtime::Builder::new_current_thread().enable_all().build();
         let runtime = runtime.expect("Windows gives a completion port");
@@ -181,6 +188,7 @@ enum Failure {
 
 struct Keeper {
     config: Config,
+    limits: Limits,
     shared: Arc<Shared>,
     events: Sender<ClientEvent>,
     restarts: mpsc::UnboundedReceiver<()>,
@@ -189,14 +197,24 @@ struct Keeper {
     starts: Vec<Instant>,
     start_error: Option<io::Error>,
     was_ready: bool,
+    /// `process` hung up because we asked it to stop.
+    stopping: bool,
 }
 
 impl Keeper {
     async fn run(mut self) {
         self.publish(ClientEvent::Link(LinkState::Connecting));
+        let mut lost: Option<Instant> = None;
         loop {
             match self.connect().await {
-                Ok(connection) => self.serve(connection).await,
+                Ok(connection) => {
+                    self.serve(connection).await;
+                    // Every `Ready` makes the app fetch its screen again.
+                    if lost.is_some_and(|at| at.elapsed() < BETWEEN_LINKS) {
+                        sleep(BETWEEN_LINKS).await;
+                    }
+                    lost = Some(Instant::now());
+                }
                 Err(reason) => {
                     self.forget_restarts();
                     self.set(LinkState::Stopped { reason }, None);
@@ -234,7 +252,13 @@ impl Keeper {
         let mut since = Instant::now();
         let mut refused_since = None;
         loop {
-            match self.dial(&endpoint).await {
+            let dialled = self.dial(&endpoint).await;
+            let running = self.process.as_ref().is_some_and(Process::is_running);
+            if self.stopping && !running {
+                self.stopping = false;
+                since = Instant::now();
+            }
+            match dialled {
                 Ok(connection) => return Ok(connection),
                 Err(Failure::Refused(error)) if error.is("unauthenticated") => {
                     if refused_since.get_or_insert_with(Instant::now).elapsed() > TOKEN_GRACE {
@@ -244,14 +268,19 @@ impl Keeper {
                 Err(Failure::Refused(error)) => {
                     return Err(format!("The service that is running does not work with this app: {error}"));
                 }
-                Err(Failure::Missing) if !self.process.as_ref().is_some_and(Process::is_running) => {
+                Err(Failure::Missing) if !running => {
                     if self.starts.last().is_none_or(|last| last.elapsed() > BETWEEN_STARTS) {
                         self.start()?;
                         since = Instant::now();
                     }
                 }
+                Err(Failure::Missing | Failure::Silent) if self.stopping => {
+                    if since.elapsed() > self.limits.stop {
+                        return Err("The old service is still stopping.".into());
+                    }
+                }
                 Err(Failure::Missing | Failure::Silent) => {
-                    if since.elapsed() > PATIENCE {
+                    if since.elapsed() > self.limits.answer {
                         return Err("The service is running but does not answer.".into());
                     }
                 }
@@ -296,7 +325,7 @@ impl Keeper {
             io::ErrorKind::NotFound => Failure::Missing,
             _ => Failure::Silent,
         })?;
-        timeout(SIGN_ON, self.sign_on(pipe)).await.unwrap_or(Err(Failure::Silent))
+        timeout(self.limits.sign_on, self.sign_on(pipe)).await.unwrap_or(Err(Failure::Silent))
     }
 
     async fn sign_on(&self, pipe: NamedPipeClient) -> Result<Connection, Failure> {
@@ -317,6 +346,7 @@ impl Keeper {
         let Connection { reader, writer, hello, early } = connection;
         self.process = Process::open(hello.pid);
         self.was_ready = true;
+        self.stopping = false;
         self.forget_restarts();
 
         let (sender, mut requests) = mpsc::unbounded_channel();
@@ -336,7 +366,10 @@ impl Keeper {
             select! {
                 reply = answered.recv() => match reply {
                     Some((id, answer)) => calls.finish(id, answer),
-                    None => break,
+                    None => {
+                        self.stopping = closing.is_some();
+                        break;
+                    }
                 },
                 Some(request) = requests.recv() => calls.accept(request),
                 () = until(due) => calls.expire(),
@@ -344,7 +377,7 @@ impl Keeper {
                     self.starts.clear();
                     self.set(LinkState::Restarting { attempt: 1 }, None);
                     calls.send::<Shutdown>(Empty {});
-                    closing = Some(Instant::now() + PATIENCE);
+                    closing = Some(Instant::now() + self.limits.answer);
                 }
                 // A daemon that does not stop stays in use.
                 () = until(closing) => break,
@@ -389,7 +422,7 @@ impl Calls {
                     let _ = reply.send(Err(RpcError::new("too_large", "This is too large to send.")));
                     return;
                 }
-                let at = Instant::now() + timeout;
+                let at = Instant::now() + timeout.min(LONGEST_CALL);
                 self.open.insert(id, (at, reply));
                 self.due.insert((at, id));
                 let _ = self.lines.send(line);
@@ -445,13 +478,13 @@ impl Connection {
         self.writer.write_all(&encode(id, M::NAME, &params)).await.map_err(|_| Failure::Silent)?;
         let mut line = Vec::new();
         while read_line(&mut self.reader, &mut line).await {
-            match decode(&line) {
-                Ok(Incoming::Reply { id: answered, result }) if answered == id => {
+            match understand(&line) {
+                Some(Incoming::Reply { id: answered, result }) if answered == id => {
                     let result = M::decode(result.map_err(Failure::Refused)?);
                     let unreadable = |_| RpcError::new("bad_reply", "The answer could not be read.");
                     return result.map_err(unreadable).map_err(Failure::Refused);
                 }
-                Ok(Incoming::Event { topic, data }) => self.early.extend(event(&topic, data)),
+                Some(Incoming::Event { topic, data }) => self.early.extend(event(&topic, data)),
                 _ => {}
             }
         }
@@ -464,6 +497,21 @@ async fn read_line(reader: &mut Reader, line: &mut Vec<u8>) -> bool {
     line.clear();
     let read = reader.take(MAX_FRAME as u64 + 1).read_until(b'\n', line).await;
     read.is_ok() && line.ends_with(b"\n")
+}
+
+/// An answer that cannot be read is an error for its caller, who would wait for nothing otherwise.
+fn understand(line: &[u8]) -> Option<Incoming> {
+    decode(line).ok().or_else(|| {
+        let error = RpcError::new("bad_reply", "The service answered, but the answer could not be read.");
+        Some(Incoming::Reply { id: answered_id(line)?, result: Err(error) })
+    })
+}
+
+/// Go writes the id first, so it can be read whatever follows. Events have none.
+fn answered_id(line: &[u8]) -> Option<u64> {
+    let rest = line.strip_prefix(b"{\"id\":")?;
+    let end = rest.iter().position(|byte| *byte == b',')?;
+    std::str::from_utf8(&rest[..end]).ok()?.parse().ok()
 }
 
 fn event(topic: &str, data: Value) -> Option<ClientEvent> {
@@ -481,15 +529,15 @@ async fn read(
 ) {
     let mut line = Vec::new();
     while read_line(&mut reader, &mut line).await {
-        match decode(&line) {
-            Ok(Incoming::Reply { id, result }) => drop(replies.send((id, result))),
-            Ok(Incoming::Event { topic, data }) => {
+        match understand(&line) {
+            Some(Incoming::Reply { id, result }) => drop(replies.send((id, result))),
+            Some(Incoming::Event { topic, data }) => {
                 if let Some(event) = event(&topic, data) {
                     let _ = events.try_send(event);
                 }
             }
             // One message that cannot be read is no reason to lose the link.
-            Err(_) => {}
+            None => {}
         }
     }
 }
