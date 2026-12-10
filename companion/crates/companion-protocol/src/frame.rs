@@ -1,6 +1,6 @@
 //! One line of the connection.
 
-use std::{borrow::Cow, fmt};
+use std::fmt;
 
 use serde::{Deserialize, Serialize, de::Error as _};
 use serde_json::Value;
@@ -58,11 +58,9 @@ pub fn decode(line: &[u8]) -> Result<Incoming, serde_json::Error> {
     if line.len() > MAX_FRAME {
         return Err(serde_json::Error::custom("the message is too large"));
     }
-    let frame =
-        serde_json::from_slice::<Frame>(line).or_else(|error| match replace_half_characters(line) {
-            Cow::Borrowed(_) => Err(error),
-            Cow::Owned(line) => serde_json::from_slice(&line),
-        })?;
+    // Go passes on JSON written by agents as it is, also where serde is stricter.
+    let frame = serde_json::from_slice::<Frame>(line)
+        .or_else(|_| serde_json::from_slice(&cut_deep_values(&replace_half_characters(line))))?;
     match frame {
         Frame { event: Some(topic), data, .. } => Ok(Incoming::Event { topic, data }),
         Frame { id, error: Some(error), .. } => Ok(Incoming::Reply { id, result: Err(error) }),
@@ -84,9 +82,8 @@ pub fn encode(id: u64, method: &str, params: &impl Serialize) -> Vec<u8> {
     line
 }
 
-/// Go passes on JSON written by agents as it is. JavaScript writes half an emoji as a lone `\ud83d`, which
-/// serde refuses; it becomes U+FFFD.
-fn replace_half_characters(line: &[u8]) -> Cow<'_, [u8]> {
+/// JavaScript writes half an emoji as a lone `\ud83d`, which serde refuses; it becomes U+FFFD.
+fn replace_half_characters(line: &[u8]) -> Vec<u8> {
     let unit = |at: usize| {
         let digits = line.get(at..at + 6)?.strip_prefix(b"\\u")?;
         u16::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()
@@ -106,9 +103,30 @@ fn replace_half_characters(line: &[u8]) -> Cow<'_, [u8]> {
             _ => 2,
         };
     }
-    if copied == 0 {
-        return Cow::Borrowed(line);
-    }
     fixed.extend_from_slice(&line[copied..]);
-    Cow::Owned(fixed)
+    fixed
+}
+
+/// Lists and objects nested deeper than serde reads become the text "…".
+fn cut_deep_values(line: &[u8]) -> Vec<u8> {
+    const DEEPEST: usize = 127;
+    let mut cut = Vec::with_capacity(line.len());
+    let (mut depth, mut in_text, mut escaped) = (0_usize, false, false);
+    for &byte in line {
+        let before = depth;
+        match byte {
+            _ if escaped => escaped = false,
+            b'\\' => escaped = in_text,
+            b'"' => in_text = !in_text,
+            b'[' | b'{' if !in_text => depth += 1,
+            b']' | b'}' if !in_text => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        if before.max(depth) <= DEEPEST {
+            cut.push(byte);
+        } else if before == DEEPEST {
+            cut.extend_from_slice("\"…\"".as_bytes());
+        }
+    }
+    cut
 }

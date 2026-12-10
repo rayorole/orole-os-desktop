@@ -69,6 +69,30 @@ fn half_an_emoji_does_not_lose_the_message() {
 }
 
 #[test]
+fn a_deeply_nested_input_does_not_lose_the_message() {
+    let nested =
+        |levels: usize| format!("{}1{}", r#"{"a]\\\"":["#.repeat(levels / 2), "]}".repeat(levels / 2));
+    let tasks = |input: &str| {
+        let pending = format!(r#"{{"id":"p","input":{input},"inputJSON":{}}}"#, json!(input));
+        let line = format!(r#"{{"id":1,"result":[{{"id":"a","pending":[{pending}]}},{{"id":"b"}}]}}"#);
+        let Incoming::Reply { result: Ok(result), .. } = decode(line.as_bytes()).unwrap() else { panic!() };
+        agents::List::decode(result).unwrap()
+    };
+    for (levels, whole) in [(2, true), (122, true), (124, false), (200, false), (60_000, false)] {
+        let input = nested(levels);
+        let tasks = tasks(&input);
+        assert_eq!((tasks[0].id.as_str(), tasks[1].id.as_str()), ("a", "b"));
+        let pending = &tasks[0].pending[0];
+        assert_eq!(pending.input_json, input, "the exact text stays");
+        let shown = pending.input.to_string();
+        assert_eq!((shown == input, shown.contains("…")), (whole, !whole), "{levels}");
+    }
+    let both = format!(r#"{{"id":1,"result":["\ud83d",{}]}}"#, nested(200));
+    assert!(decode(both.as_bytes()).is_ok());
+    assert!(decode("[".repeat(MAX_FRAME).as_bytes()).is_err(), "a cut line is still an error");
+}
+
+#[test]
 fn null_lists_are_empty() {
     assert_eq!(chat::BotsList::decode(Value::Null).unwrap(), []);
     assert_eq!(agents::List::decode(Value::Null).unwrap(), []);
@@ -251,7 +275,16 @@ fn secrets_are_sent_but_never_printed() {
     assert_eq!(serde_json::to_value(&finish).unwrap()["code"], "s3cret");
     let ntfy = notifications::NtfyUpdate { token: Some("s3cret".into()), ..Default::default() };
     assert_eq!(serde_json::to_value(&ntfy).unwrap()["token"], "s3cret");
+    let push: notifications::Ntfy = serde_json::from_value(json!({"topic": "s3cret"})).unwrap();
+    assert_eq!(serde_json::to_value(&push).unwrap()["topic"], "s3cret");
+    let changed = json!({"key": "owner.phone", "value": {"number": "s3cret"}});
+    let setting = DaemonEvent::parse("settings.changed", changed.clone()).unwrap();
+    let DaemonEvent::SettingsChanged(sent) = &setting else { panic!() };
+    assert_eq!(serde_json::to_value(sent).unwrap(), changed);
+    assert!(format!("{setting:?}").contains("owner.phone"), "the key says which setting it was");
     for printed in [
+        format!("{push:?}"),
+        format!("{setting:?}"),
         format!("{hello:?}"),
         format!("{connect:?}"),
         format!("{answer:?}"),

@@ -50,8 +50,8 @@ wire! {
 
     struct Channels { in_app: bool, sound: bool, push: bool, }
 
-    /// Push notices through an ntfy server.
-    struct Ntfy { enabled: bool, server: String, topic: String, token_set: bool, }
+    /// Push notices through an ntfy server. Whoever knows the topic can read them.
+    struct Ntfy { enabled: bool, server: String, topic: Secret, token_set: bool, }
 
     struct NtfyUpdate {
         enabled: bool,
