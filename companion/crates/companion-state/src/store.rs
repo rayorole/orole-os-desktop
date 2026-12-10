@@ -254,7 +254,12 @@ impl Store {
     }
 
     pub fn sidebar(&self, now_ms: i64, show_older: bool) -> Sidebar {
-        sidebar::build(self, now_ms, show_older)
+        self.sidebar_keeping(now_ms, show_older, |_| false)
+    }
+
+    /// Also with the older tasks for which `keep` says yes, such as the one that is open.
+    pub fn sidebar_keeping(&self, now_ms: i64, show_older: bool, keep: impl Fn(&Target) -> bool) -> Sidebar {
+        sidebar::build(self, now_ms, show_older, keep)
     }
 
     /// Everything that waits for the owner, oldest first.

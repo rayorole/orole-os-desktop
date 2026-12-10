@@ -54,7 +54,7 @@ pub enum Mark {
     NeedsYou,
 }
 
-pub(crate) fn build(store: &Store, now_ms: i64, show_older: bool) -> Sidebar {
+pub(crate) fn build(store: &Store, now_ms: i64, show_older: bool, keep: impl Fn(&Target) -> bool) -> Sidebar {
     let waiting: HashSet<&Target> = store.needs().iter().filter_map(|need| need.target.as_ref()).collect();
     let mut sidebar = Sidebar { bots: bots(store, &waiting), ..Sidebar::default() };
 
@@ -66,6 +66,7 @@ pub(crate) fn build(store: &Store, now_ms: i64, show_older: bool) -> Sidebar {
         let recent = now_ms - task.session.updated_at.unix_ms() <= RECENT_MS;
         let shown =
             row.mark == Mark::NeedsYou || !discarded && (recent || row.pinned || row.mark != Mark::None);
+        let shown = shown || !show_older && keep(&row.target);
         sidebar.has_older |= !shown;
         if shown || show_older {
             let (id, name) = projects.of(&task.session);
@@ -177,6 +178,12 @@ impl HeldOrder {
     /// Call with `true` when the pointer enters the list and `false` when it leaves.
     pub fn hold(&mut self, held: bool) {
         self.held = held;
+    }
+
+    /// Whether this row stays, also when nothing but the order is a reason to show it.
+    pub fn keeps(&self, target: &Target) -> bool {
+        let mut rows = self.projects.iter().flat_map(|(_, rows)| rows).chain(&self.bots);
+        self.held && rows.any(|held| held == target)
     }
 
     /// The sidebar to draw. While held, rows keep their place and new ones go last.

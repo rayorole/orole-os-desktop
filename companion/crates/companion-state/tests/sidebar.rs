@@ -119,6 +119,23 @@ fn old_tasks_stay_while_they_are_not_looked_at_pinned_or_waiting() {
 }
 
 #[test]
+fn an_old_task_can_be_kept_in_the_list() {
+    let seen = |id: &str, day| task(id, Status::Stopped, time(day, 0));
+    let store = store(vec![], vec![seen("young", 19), seen("open", 3)]);
+    let open = |target: &Target| *target == task_target("open");
+    let kept = store.sidebar_keeping(now(), false, open);
+    assert_eq!(task_ids(&kept), ["young", "open"]);
+    assert!(!kept.has_older, "there is nothing more to show");
+    assert!(store.sidebar_keeping(now(), true, open).has_older, "they can be hidden again");
+
+    let mut order = HeldOrder::default();
+    order.arrange(kept);
+    assert!(!order.keeps(&task_target("open")));
+    order.hold(true);
+    assert!(order.keeps(&task_target("open")) && !order.keeps(&task_target("other")));
+}
+
+#[test]
 fn what_needs_the_owner_rises_in_its_own_section() {
     let mut store = store(
         vec![pinned(bot("pin")), answered("recent", ms(9, 0)), bot("quiet")],
