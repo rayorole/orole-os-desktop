@@ -131,7 +131,7 @@ impl UiTheme {
             attention: color(t.attention),
             success: color(t.success),
             destructive: color(t.destructive),
-            faint: on(t.background, t.muted_foreground, 0.88),
+            faint: on(t.background, t.muted_foreground, 0.92),
             selected,
             row_hover: selected.opacity(0.55),
             menu_hover: on(t.popover, t.foreground, if dark { 0.09 } else { 0.06 }),
@@ -206,4 +206,34 @@ fn set_kit_theme(ui: &UiTheme, cx: &mut App) {
         kit.scrollbar_thumb = ui.input;
         kit.scrollbar_thumb_hover = ui.typing;
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use companion_theme::contrast;
+
+    use super::*;
+
+    #[test]
+    fn mixed_text_can_be_read_in_every_ready_theme() {
+        let back = |color: Hsla| {
+            let gpui_kit::Rgba { r, g, b, a } = color.into();
+            Rgba { r, g, b, a }
+        };
+        for (name, css) in companion_theme::ready() {
+            for dark in [false, true] {
+                let ui = UiTheme::new(&companion_theme::parse(css).theme, dark, "".into(), "".into());
+                let pairs = [
+                    ("faint on sidebar", ui.faint, ui.sidebar),
+                    ("faint on background", ui.faint, ui.background),
+                    ("faint on card", ui.faint, ui.card),
+                    ("warning", ui.warn_text, ui.warn_fill),
+                ];
+                for (what, text, surface) in pairs {
+                    let ratio = contrast(back(text), back(surface));
+                    assert!(ratio >= 4.5, "{what} has {ratio:.2} in {name}, dark: {dark}");
+                }
+            }
+        }
+    }
 }

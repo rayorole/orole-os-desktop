@@ -1,7 +1,7 @@
 //! Every bot has a small shape, made from its id, so that it looks the same everywhere and needs no picture.
 
 use companion_protocol::chat::Bot;
-use gpui_kit::{App, Hsla, IntoElement, Pixels, RenderOnce, Rgba, Styled, Window, rgb, svg};
+use gpui_kit::{App, Hsla, IntoElement, Pixels, RenderOnce, Styled, Window, rgb, svg};
 
 const SHAPES: [&str; 4] = [
     r##"<circle cx="8" cy="8" r="7"/>"##,
@@ -10,8 +10,22 @@ const SHAPES: [&str; 4] = [
     r##"<path d="M8 1.8L15 14H1z"/>"##,
 ];
 
-/// These say who it is, not what state it is in, so they are the same in every theme.
+/// For a bot without a colour of its own. These say who it is, not what state it is in, so they are the same in every
+/// theme.
 const COLORS: [u32; 6] = [0xe0517f, 0xe0692b, 0x1c9a78, 0x9a63dc, 0x2a8fbd, 0x7f8f2c];
+
+/// The names the service stores, from the colour choice of Orole OS.
+const NAMED: [(&str, u32); 9] = [
+    ("blue", 0x3f78e8),
+    ("violet", 0x9a63dc),
+    ("pink", 0xe0517f),
+    ("red", 0xd94848),
+    ("orange", 0xe0692b),
+    ("amber", 0xb5800f),
+    ("green", 0x3f9a3f),
+    ("teal", 0x1c9a78),
+    ("slate", 0x74829a),
+];
 
 #[derive(IntoElement)]
 pub struct BotShape {
@@ -25,11 +39,11 @@ impl BotShape {
         Self::of(&bot.id, &bot.color, size)
     }
 
-    /// `color` is what the owner chose, as `#rrggbb`; anything else leaves the choice to the id.
+    /// `color` is the name of what the owner chose, such as "blue"; any other text leaves the choice to the id.
     pub fn of(id: &str, color: &str, size: Pixels) -> Self {
         let (shape, own) = looks(id);
-        let color = Rgba::try_from(color).map_or_else(|_| rgb(COLORS[own]).into(), Hsla::from);
-        Self { shape, color, size }
+        let chosen = NAMED.iter().find(|(name, _)| *name == color).map(|(_, hex)| *hex);
+        Self { shape, color: rgb(chosen.unwrap_or(COLORS[own])).into(), size }
     }
 }
 
@@ -56,7 +70,7 @@ impl RenderOnce for BotShape {
 mod tests {
     use std::collections::HashSet;
 
-    use companion_theme::{Rgba, Theme, contrast};
+    use companion_theme::{Rgba, contrast};
 
     use super::*;
 
@@ -68,20 +82,32 @@ mod tests {
     }
 
     #[test]
-    fn the_chosen_color_wins_and_a_broken_one_does_not() {
-        let color = |text| BotShape::of("b", text, gpui_kit::px(14.)).color;
-        assert_eq!(color("#112233"), Hsla::from(rgb(0x112233)));
-        assert_eq!(color(""), color("nonsense"));
+    fn the_stored_color_wins_and_an_unknown_one_does_not() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../fixtures/chat.Bot.json")).unwrap();
+        let stored: Bot = serde_json::from_value(fixture["full"].clone()).unwrap();
+        let color = |id: &str, color: &str| {
+            let bot = Bot { id: id.into(), color: color.into(), ..stored.clone() };
+            BotShape::new(&bot, gpui_kit::px(14.)).color
+        };
+        assert_eq!(stored.color, "blue");
+        for id in ["a", "b", "c", "d"] {
+            assert_eq!(color(id, &stored.color), Hsla::from(rgb(0x3f78e8)));
+            let own = Hsla::from(rgb(COLORS[looks(id).1]));
+            assert_eq!([color(id, ""), color(id, "nonsense")], [own, own]);
+        }
     }
 
     #[test]
     fn every_color_shows_in_light_and_dark() {
-        let theme = Theme::default();
-        for hex in COLORS {
+        for hex in COLORS.into_iter().chain(NAMED.map(|(_, hex)| hex)) {
             let part = |shift: u32| (hex >> shift & 0xff) as f32 / 255.;
             let color = Rgba { r: part(16), g: part(8), b: part(0), a: 1. };
-            for surface in [theme.light.sidebar, theme.dark.sidebar] {
-                assert!(contrast(color, surface) >= 3., "{hex:06x} on {surface:?}");
+            for (name, css) in companion_theme::ready() {
+                let theme = companion_theme::parse(css).theme;
+                for surface in [theme.light.sidebar, theme.dark.sidebar] {
+                    assert!(contrast(color, surface) >= 3., "{hex:06x} on the sidebar of {name}");
+                }
             }
         }
     }
