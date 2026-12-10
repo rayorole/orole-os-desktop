@@ -31,7 +31,7 @@ fn main() -> std::io::Result<()> {
         Claim::First(first) => first,
         Claim::Second => return Ok(()),
     };
-    let shown = first.shown.clone();
+    let (shown, reachable) = (first.shown.clone(), first.reachable);
     let config = Config {
         data_dir: data_dir.clone(),
         daemon_exe: daemon_exe(),
@@ -52,6 +52,9 @@ fn main() -> std::io::Result<()> {
         cx.spawn(async move |cx| {
             if opened.await.is_err() {
                 cx.update(|cx| cx.quit());
+            } else if !reachable {
+                let said = "Another program took the name Companion listens on. Starting Companion again will not bring this window back.";
+                cx.update(|cx| ui::Toast::problem(said).show(cx));
             }
         })
         .detach();
