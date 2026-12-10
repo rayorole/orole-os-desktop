@@ -274,13 +274,13 @@ HostGrotesk-Regular.ttf`, and the same with 500 (Medium) and 600 (SemiBold). Not
 | `HostGrotesk-SemiBold.ttf` (made) | f2552461fb11a6469b27e60d410ba05f03d5fa41432afd1f48e4825e75e6923e |
 
 **IBM Plex Mono**, Copyright (c) 2017 IBM Corp. with Reserved Font Name "Plex". Source: https://github.com/google/fonts @
-431022a4eeb0e1009ba0126f41353d8ca2375a2a, `ofl/ibmplexmono/`, unmodified.
+431022a4eeb0e1009ba0126f41353d8ca2375a2a, `ofl/ibmplexmono/`. The fonts are unmodified.
 
 | File | sha256 |
 |---|---|
 | `IBMPlexMono-Regular.ttf` | 6a3412f058c7d8dfd9170c41e85ade48e5156ecb89356110ca57a0a27734af46 |
 | `IBMPlexMono-Medium.ttf` | a9b4c49bb299e05b5f6c481e7fb5e78943d2793249a0c8874ab574a2d1ea6755 |
-| `OFL.txt`, now `IBMPlexMono-OFL.txt` | 7e6b2818edbd8f6a01ae80641cc8f16a51080d08fb4e532be3a0b6f74adb07da |
+| `OFL.txt` as downloaded, now `IBMPlexMono-OFL.txt` (git stores it with LF line ends) | 7e6b2818edbd8f6a01ae80641cc8f16a51080d08fb4e532be3a0b6f74adb07da |
 
 ## Dependencies used without copying source
 | Project | Version | Licence | Use |
