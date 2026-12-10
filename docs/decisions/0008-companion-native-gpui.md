@@ -17,13 +17,14 @@ draws the Home scene through the DOM or a canvas; a native UI draws it on the GP
   integration. GPUI comes through `gpui-kit = "=0.13.0"` (Apache-2.0) with the `gpui-fast` variant, pinned with a
   committed lock file and used through thin wrappers. Zed's own UI crates are GPL and are not copied.
 - **Chosen by a trial on the owner's PC** (`docs/research/companion-gpui-trial.md`): the window opens on Windows 11
-  build 22000; first frame 0.31 to 0.34 s; Home moving with 8 x 13 px cells at 20 frames a second 3.2% of one core at
-  1280x800 and 4.5% maximised; a still scene 0.15%; minimised or behind other windows 0 to 0.5%; a 2,000-message chat
-  following a growing answer 2.7 ms of work per frame (95th percentile); 53 to 77 MB working set. Standard GPUI
-  (`gpui-pre`) wakes at every screen refresh, also when idle or minimised (1.6 to 2.5%), so it was not chosen.
+  build 22000; first frame 0.31 to 0.34 s; Home moving with 8 x 13 px cells 3.2% of one core with a 20 fps timer at
+  1280x800 and 4.5% with an 18 fps timer maximised; a still scene 0.15%; minimised or behind other windows 0 to
+  0.5%; a 2,000-message chat following a growing answer 2.7 ms of work per frame (95th percentile); 53 to 77 MB
+  working set. Standard GPUI (`gpui-pre`) wakes at every screen refresh, also when idle or minimised (1.6 to 2.5%),
+  so it was not chosen.
 - **The real app of phase 2 meets the targets it could be measured against** (same document, "Phase 2"): a usable
   window 0.42 to 0.77 s after the start with the daemon running and 0.49 to 0.89 s when the app starts it, visible
-  again from the tray within 12 ms, idle 0 to 0.6% of one core, Home moving 3.5 to 4.2%, 65 to 75 MB working set.
+  again from the tray within 12 ms, idle 0 to 0.6% of one core, Home moving 3.5 to 4.4%, 65 to 75 MB working set.
   Switching chats and key presses wait for the chat view of phase 3.
 - **Not chosen:** keeping MyGo with a redone React app, or Tauri. Both keep a browser engine per window and would draw
   the Home scene in a page; neither was measured on this PC, so this is a judgement, not a number.

@@ -84,9 +84,9 @@ those runs a click put the caret in the message box first.
 | Idle, Home Off | 1% | 3 | 0.10 to 0.31%; in front 0.20 to 0.26% | pass |
 | Idle, sidebar page (Automations) | 1% | 3 | 0.00%; in front 0.00 to 0.05% | pass |
 | Idle, Home Alive but not in front (the scene rests) | 1% | 3 | 0.35 to 0.51% | pass |
-| Home moving, in front, 1280x800, 20 fps timer | 5% | 3 | 3.75 to 4.24%, GPU 0.2 to 0.3% | pass |
+| Home moving, in front, 1280x800, 20 fps timer | 5% | 3 + 3 | 3.75 to 4.42%, GPU 0.2 to 0.3% | pass |
 | Home moving, in front, 1920x1080, 16 fps timer (wider than 1300 px) | 5% | 3 | 3.50 to 3.69%, GPU 0.4 to 0.6% | pass |
-| Memory after 2 minutes, Home moving in front | 250 MB | 3 | 69 MB working set, 79 to 81 MB private | pass |
+| Memory after 2 minutes, Home moving in front all the time | 250 MB | 3 | 69 MB working set, 81 to 82 MB private | pass |
 | Memory after 2 minutes, Home not in front | 250 MB | 3 | 68 to 69 MB working set, 80 MB private | pass |
 
 - "Usable" is the time from starting the program until a picture of the window (`PrintWindow`) differs in fewer than
@@ -97,6 +97,11 @@ those runs a click put the caret in the message box first.
 - "Back from the tray": the script hid the window as closing it does (`SW_HIDE`), then sent `show` on the one-copy pipe,
   which is what a second start sends; a click on the tray icon calls the same code (`shell::bring_back`). Times are
   from writing to the pipe. The answer on the pipe came after 0.1 to 10.6 ms.
+- Home rests 60 s after the last input. So that it moved for the whole 2 minutes, the memory runs in front posted a
+  pointer move to the window every 5 s after the CPU reading (17 moves); at 120 s, 2.46 to 2.66% of the pixels changed
+  in 0.3 s. The first runs of that row had only the click at the start: the scene had rested since about 62 s, and
+  gave the same memory (69 MB working set, 79 to 81 MB private). The second 3 runs of "Home moving" at 1280x800 are
+  the CPU readings of these memory runs.
 - Every run in this table stayed between 65 and 75 MB working set.
 - In every idle run no pixel changed within 0.3 s, also with the caret in the message box: it did not blink there.
   Home Still and Off take 0.1 to 0.6% while the Automations page takes nothing; the cause was not looked into.
@@ -107,5 +112,8 @@ those runs a click put the caret in the message box first.
   thread by design (`companion-client`).
 - A click on the real tray icon, and anything on the owner's own desktop: the invisible desktop has no tray, and nothing
   may show on the owner's screen.
+- Bringing the window to the front when it comes back from the tray, and the activation that follows (Home waking up
+  and drawing its first moving frame): off the owner's desktop the app skips `SetForegroundWindow`, so the times above
+  cover showing the window and drawing it only.
 - Frames per second of the moving scene: not counted. A data folder with many bots and tasks, 150% scaling, the second
   screen, and memory over hours of use.
