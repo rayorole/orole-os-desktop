@@ -78,6 +78,39 @@ func TestRestoreBringsAnArchivedBotBack(t *testing.T) {
 	}
 }
 
+func TestRestoreDropsMemoryThatWasDeletedMeanwhile(t *testing.T) {
+	e := newEnv(t, nil)
+	ctx := context.Background()
+	for _, id := range []string{"shared:work", "shared:home"} {
+		if _, err := e.db.Exec(`INSERT INTO memory_scopes(id, name, created_at) VALUES (?, ?, 0)`, id, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	user, home := ScopeAccess{Scope: ScopeUser, Read: true}, ScopeAccess{Scope: "shared:home", Read: true, Write: true}
+	b := e.bot("Ada", func(in *BotInput) {
+		in.Config.Memory = []ScopeAccess{user, {Scope: "shared:work", Read: true}, home}
+	})
+	if err := e.m.ArchiveBot(ctx, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`DELETE FROM bot_memory_access WHERE scope='shared:work'`, `DELETE FROM memory_scopes WHERE id='shared:work'`} {
+		if _, err := e.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := e.m.RestoreBot(ctx, b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Config.Memory, []ScopeAccess{user, home}) {
+		t.Fatalf("memory: %+v", got.Config.Memory)
+	}
+	if _, err := e.m.SaveBot(ctx, BotInput{ID: got.ID, Name: "Grace", Config: got.Config}); err != nil {
+		t.Fatalf("a restored bot must save with its own settings: %v", err)
+	}
+}
+
 func TestRestoreRefusesABotThatIsNotArchived(t *testing.T) {
 	e := newEnv(t, nil)
 	b := e.bot("Ada")

@@ -462,6 +462,12 @@ func (s *store) restoreBot(ctx context.Context, id string) error {
 	if n > MaxBots {
 		return invalidf("You can have at most %d bots. Archive one to bring this one back.", MaxBots)
 	}
+	// A save refuses a memory scope that does not exist, so grants to scopes deleted meanwhile go.
+	if _, err := tx.ExecContext(ctx, `UPDATE bots SET config=json_set(config, '$.memory',
+			(SELECT json_group_array(json(g.value)) FROM json_each(bots.config, '$.memory') g WHERE g.value->>'scope' IN (SELECT id FROM memory_scopes)))
+		WHERE id=?`, id); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 

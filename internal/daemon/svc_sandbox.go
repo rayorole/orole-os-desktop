@@ -30,6 +30,7 @@ const (
 	sandboxBootTimeout   = 60 * time.Second
 	sandboxBusyWait      = 30 * time.Second
 	sandboxDeleteTimeout = sandboxBootTimeout + 2*time.Minute
+	sandboxRestoreWait   = 15 * time.Second // below the IPC call deadline of 30 s
 )
 
 // sandboxSetupRun is one Windows Hypervisor Platform setup in flight; callers that arrive meanwhile share it.
@@ -206,6 +207,10 @@ func (d *Daemon) deleteBotComputer(botID string) {
 func (d *Daemon) deleteBotComputerNow(botID, why string) {
 	ctx, cancel := context.WithTimeout(d.sandboxLife, sandboxDeleteTimeout)
 	defer cancel()
+	_ = d.removeBotComputer(ctx, botID, why) // logged and audited there
+}
+
+func (d *Daemon) removeBotComputer(ctx context.Context, botID, why string) error {
 	_, had, err := d.sandboxStore.Get(ctx, botID)
 	if err != nil {
 		d.Log.Warn("delete bot computer", "bot", botID, "err", err)
@@ -214,17 +219,50 @@ func (d *Daemon) deleteBotComputerNow(botID, why string) {
 	running := d.Sandbox.Status(botID).State != sandbox.StateOff
 	if err := d.Sandbox.Delete(ctx, botID); err != nil {
 		if errors.Is(err, sandbox.ErrDeleting) {
-			return // already in progress: that delete finishes the job and audits it
+			return err // already in progress: that delete finishes the job and audits it
 		}
 		d.Log.Warn("delete bot computer", "bot", botID, "err", err)
 		if d.sandboxLife.Err() != nil {
-			return // cut short by daemon exit: the next start's sweep finishes it
+			return err // cut short by daemon exit: the next start's sweep finishes it
 		}
 		d.audit("sandbox.delete", botID, "failed", err.Error())
-		return
+		return err
 	}
 	if had || running {
 		d.audit("sandbox.delete", botID, "allowed", why)
+	}
+	return nil
+}
+
+// deleteArchivedComputer makes sure that nothing is left of an archived bot's computer before the bot comes back: the
+// delete on archive may still run or have failed, and the sweep skips active bots. It does nothing for other bots.
+func (d *Daemon) deleteArchivedComputer(ctx context.Context, botID string) error {
+	if d.Sandbox == nil {
+		return nil
+	}
+	var archived bool
+	err := d.DB.QueryRowContext(ctx, `SELECT archived_at IS NOT NULL FROM bots WHERE id=?`, botID).Scan(&archived)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !archived {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, sandboxRestoreWait)
+	defer cancel()
+	for {
+		err := d.removeBotComputer(ctx, botID, "Bot restored")
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, sandbox.ErrDeleting) && ctx.Err() == nil {
+			return &ipc.Error{Code: "conflict", Message: "This bot's old computer could not be deleted, so the bot stays archived. Try again, or restart your PC first."}
+		}
+		select {
+		case <-time.After(50 * time.Millisecond):
+		case <-ctx.Done():
+			return &ipc.Error{Code: "conflict", Message: "This bot's old computer is still being deleted. Try again in a minute."}
+		}
 	}
 }
 

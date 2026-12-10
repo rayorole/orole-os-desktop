@@ -624,8 +624,8 @@ func (m *Manager) ArchivedBots(ctx context.Context) ([]Bot, error) {
 	return m.store.archivedBots(ctx)
 }
 
-// RestoreBot brings an archived bot back with its settings, conversation and memory. Its own computer was deleted when
-// it was archived.
+// RestoreBot brings an archived bot back with its settings, conversation and memory, but without grants to shared memory
+// that was deleted meanwhile. Its own computer does not come back: the daemon deletes it.
 func (m *Manager) RestoreBot(ctx context.Context, id string) (Bot, error) {
 	if err := m.store.restoreBot(ctx, id); err != nil {
 		return Bot{}, err
