@@ -54,3 +54,58 @@ Standard GPUI (`gpui-pre`) wakes at every screen refresh, also when idle or mini
   `component::message_scroller::{MessageScroller, MessageScrollerState}` with `remeasure_items` and `scroll_to_offset`,
   `component::text::TextView`, `base::text::TextViewState` with `markdown` and `push_str`, `canvas`, `window.paint_glyph`,
   `with_spring(id, SpringAnimation::new(SpringConfig::new(k, c, m)).to(v), ..)`, `svg().with_transformation(..)`.
+
+## Phase 2
+
+The real Companion of phase 2 (commit `dbdffae`), measured on 2026-12-10 and 11 on the same PC. Release build
+(`cargo build --release -p companion-app`: stripped, thin LTO, one codegen unit), 35 MB, with the daemon built from the
+same checkout (`go build ./cmd/daemon`). The scripts are copies of the trial's, adapted to the real app; they are not
+in the repository.
+
+**How.** Every run is on a separate, invisible desktop (`CreateDesktopW`), so nothing showed on the owner's screen. Each
+run gets a new temporary `OROLE_HOME` (empty: no bots, no code tasks) and a daemon the script started; both the app
+and that daemon are stopped by process id afterwards. The window is 1280x800 unless a line says otherwise. CPU is the
+process' processor time over 30 s, after 6 s to settle, as a percentage of **one** core; GPU is the sum of its 3D
+engines. Clicks are window messages posted to the app's own window. Other programs on the PC were not stopped.
+
+On the invisible desktop no window is in front, and Home only moves while its window is in front. So the runs marked
+*in front* use a second release build with debug assertions switched on for `companion-app` only
+(`--config 'profile.release.package.companion-app.debug-assertions=true'`) and `COMPANION_IN_FRONT=1`, which makes the
+app treat its window as being in front. Debug assertions cost a little, so those numbers are rather high than low. In
+those runs a click put the caret in the message box first.
+
+| Question | Target | Runs | Result | |
+|---|---|---|---|---|
+| Usable window, daemon already running ("warm") | 1 s | 5 | 416 to 769 ms, median 432 ms | pass |
+| Usable window, daemon not running: the app starts it ("cold") | 1 s | 5 | 489 to 885 ms, median 616 ms | pass |
+| Back from the tray: window visible | 150 ms | 3 x 3 | 1.0 to 12 ms (12 ms once, the rest under 3 ms) | pass |
+| Back from the tray: picture equal to the one before hiding | 150 ms | 3 x 3 | 21 to 36 ms, including taking the pictures | pass |
+| Idle, Home Still | 1% | 3 | 0.26 to 0.57%; in front 0.15 to 0.31% | pass |
+| Idle, Home Off | 1% | 3 | 0.10 to 0.31%; in front 0.20 to 0.26% | pass |
+| Idle, sidebar page (Automations) | 1% | 3 | 0.00%; in front 0.00 to 0.05% | pass |
+| Idle, Home Alive but not in front (the scene rests) | 1% | 3 | 0.35 to 0.51% | pass |
+| Home moving, in front, 1280x800, 20 fps timer | 5% | 3 | 3.75 to 4.24%, GPU 0.2 to 0.3% | pass |
+| Home moving, in front, 1920x1080, 16 fps timer (wider than 1300 px) | 5% | 3 | 3.50 to 3.69%, GPU 0.4 to 0.6% | pass |
+| Memory after 2 minutes, Home moving in front | 250 MB | 3 | 69 MB working set, 79 to 81 MB private | pass |
+| Memory after 2 minutes, Home not in front | 250 MB | 3 | 68 to 69 MB working set, 80 MB private | pass |
+
+- "Usable" is the time from starting the program until a picture of the window (`PrintWindow`) differs in fewer than
+  0.2% of its pixels from the picture 5 s after the start. The window opens once the settings are there (or after
+  600 ms); in every run it showed its data as at rest at most 30 ms after the window was first found.
+- "Cold" means that no daemon was running for the data folder, which had been used once before. The program files
+  were in Windows' cache in every run: a start right after Windows starts was not measured.
+- "Back from the tray": the script hid the window as closing it does (`SW_HIDE`), then sent `show` on the one-copy pipe,
+  which is what a second start sends; a click on the tray icon calls the same code (`shell::bring_back`). Times are
+  from writing to the pipe. The answer on the pipe came after 0.1 to 10.6 ms.
+- Every run in this table stayed between 65 and 75 MB working set.
+- In every idle run no pixel changed within 0.3 s, also with the caret in the message box: it did not blink there.
+  Home Still and Off take 0.1 to 0.6% while the Automations page takes nothing; the cause was not looked into.
+
+**Not measured.**
+- Switching chats within 100 ms and a key press visible in the next frame or two: phase 2 has no chat view yet.
+- That the app never waits on the service on its drawing thread: not measured; the connection is read on its own
+  thread by design (`companion-client`).
+- A click on the real tray icon, and anything on the owner's own desktop: the invisible desktop has no tray, and nothing
+  may show on the owner's screen.
+- Frames per second of the moving scene: not counted. A data folder with many bots and tasks, 150% scaling, the second
+  screen, and memory over hours of use.

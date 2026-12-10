@@ -1,6 +1,6 @@
 # 0001: MyGo desktop shell instead of Tauri or Electron
 
-Status: accepted
+Status: accepted for Orole OS; replaced for Companion by [0008](0008-companion-native-gpui.md).
 
 ## Context
 The product is a Windows-native environment whose real work (terminals, git, integrations, permissions) is Go.
