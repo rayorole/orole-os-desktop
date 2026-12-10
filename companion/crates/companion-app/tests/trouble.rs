@@ -43,6 +43,9 @@ impl Desktop for Seen {
     fn show(&self, _: &Window) {
         self.asked.borrow_mut().push("show");
     }
+    fn quit(&self, _: &gpui_kit::App) {
+        self.asked.borrow_mut().push("quit");
+    }
 }
 
 fn daemon(ui: Value) -> Service {
@@ -248,6 +251,20 @@ fn without_the_tray_close_minimises(cx: &mut TestAppContext) {
     let test = open(daemon(json!({})), false, cx);
     assert!(!test.cx.simulate_close());
     assert_eq!(test.asked(), ["minimise"]);
+}
+
+#[gpui_kit::test]
+fn without_the_tray_search_can_quit(cx: &mut TestAppContext) {
+    let (fake, events) = daemon(json!({}));
+    fake.on::<chat::MessagesSearch>(|_| Ok(json!([])));
+    fake.on::<chat::BotsArchived>(|_| Ok(json!([])));
+    let mut test = open((fake, events), false, cx);
+    test.press("ctrl-k");
+    test.write("quit");
+    test.pass(400);
+    test.sees("Quit Companion");
+    test.press("enter");
+    assert_eq!(test.asked(), ["quit"]);
 }
 
 #[gpui_kit::test]

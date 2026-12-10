@@ -72,11 +72,20 @@ pub enum Command {
     Automations,
     AppsAndSkills,
     Settings,
+    /// Ends the app, also where it has no icon in the tray.
+    Quit,
 }
 
 impl Command {
-    pub const ALL: [Self; 6] =
-        [Self::New, Self::NewBot, Self::NewTask, Self::Automations, Self::AppsAndSkills, Self::Settings];
+    pub const ALL: [Self; 7] = [
+        Self::New,
+        Self::NewBot,
+        Self::NewTask,
+        Self::Automations,
+        Self::AppsAndSkills,
+        Self::Settings,
+        Self::Quit,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -86,6 +95,7 @@ impl Command {
             Self::Automations => "Automations",
             Self::AppsAndSkills => "Apps and skills",
             Self::Settings => "Settings",
+            Self::Quit => "Quit Companion",
         }
     }
 }

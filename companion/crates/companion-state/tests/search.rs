@@ -27,6 +27,7 @@ fn finds_bots_tasks_projects_settings_and_commands() {
     let found: Vec<_> = search(&store, "web").into_iter().map(|hit| hit.found).collect();
     assert_eq!(found, [Found::Bot("b".into()), Found::Task("t".into()), Found::Project("web".into())]);
     assert_eq!(search(&store, "new bot")[0].found, Found::Command(Command::NewBot));
+    assert_eq!(search(&store, "quit")[0].found, Found::Command(Command::Quit));
     assert_eq!(search(&store, "ai acc")[0].found, Found::Settings(Tab::AiAccounts));
     // By what is on the tab, too.
     let theme = &search(&store, "theme")[0];

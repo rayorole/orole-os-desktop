@@ -30,7 +30,8 @@ pub struct Line {
 
 /// With nothing typed: where to go.
 pub fn start() -> Vec<Line> {
-    Command::ALL.iter().map(|command| command_line(*command, "Go to")).collect()
+    let places = Command::ALL.into_iter().filter(|command| *command != Command::Quit);
+    places.map(|command| command_line(command, "Go to")).collect()
 }
 
 fn command_line(command: Command, group: &'static str) -> Line {

@@ -23,6 +23,7 @@ pub use lines::{Item, Line};
 
 use crate::{
     app::{App, AppEvent, Page, Route, Start},
+    platform::desktop,
     title_bar::DragStrip,
     ui::{BotShape, Button, Edge, Icon, Mark, State, Toast, cut, icon, motion, theme},
 };
@@ -277,6 +278,7 @@ fn run(command: Command, app: &mut App, cx: &mut Context<App>) {
         Command::Automations => app.go(Route::Page(Page::Automations), cx),
         Command::AppsAndSkills => app.go(Route::Page(Page::AppsAndSkills), cx),
         Command::Settings => app.go(Route::Page(Page::Settings(Tab::General)), cx),
+        Command::Quit => desktop(cx).quit(cx),
     }
 }
 
@@ -322,6 +324,7 @@ impl Search {
             Item::Settings(_) | Item::Command(Command::Settings) => Icon::Settings,
             Item::Command(Command::Automations) => Icon::Clock,
             Item::Command(Command::AppsAndSkills) => Icon::Grid,
+            Item::Command(Command::Quit) => Icon::Close,
             _ => Icon::Edit,
         };
         icon(shape).text_color(faint).into_any_element()

@@ -13,6 +13,8 @@ pub trait Desktop: 'static {
     fn minimise(&self, window: &Window);
     /// Out of the tray, out of the taskbar, and in front where Windows allows it.
     fn show(&self, window: &Window);
+    /// Ends the app and its window. The service keeps running.
+    fn quit(&self, cx: &App);
 }
 
 /// Until one is set: nothing happens, and there is no tray.
@@ -26,6 +28,7 @@ impl Desktop for Nothing {
     fn hide(&self, _: &Window) {}
     fn minimise(&self, _: &Window) {}
     fn show(&self, _: &Window) {}
+    fn quit(&self, _: &App) {}
 }
 
 struct TheDesktop(Rc<dyn Desktop>);

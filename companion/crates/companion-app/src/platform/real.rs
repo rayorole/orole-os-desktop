@@ -2,7 +2,7 @@
 
 use std::{os::windows::ffi::OsStrExt, path::PathBuf, ptr};
 
-use gpui_kit::Window;
+use gpui_kit::{App, Window};
 use windows_sys::Win32::{
     System::{
         StationsAndDesktops::{GetThreadDesktop, GetUserObjectInformationW, UOI_NAME},
@@ -81,6 +81,10 @@ impl Desktop for Windows {
                 SetForegroundWindow(hwnd);
             }
         }
+    }
+
+    fn quit(&self, cx: &App) {
+        cx.quit();
     }
 }
 
