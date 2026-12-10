@@ -305,3 +305,37 @@ fn ctrl_n_goes_home_and_ctrl_comma_to_settings(cx: &mut TestAppContext) {
     test.press("ctrl-n");
     assert_eq!(test.route(), Route::Home);
 }
+
+/// The installed service can carry this app's version and still not know the newer methods.
+#[gpui_kit::test]
+fn a_service_that_does_not_know_search_is_older(cx: &mut TestAppContext) {
+    let (fake, events) = daemon();
+    let unknown = |method: &str| RpcError::new("not_found", format!("unknown method {method}"));
+    fake.on::<chat::MessagesSearch>(move |_| Err(unknown(chat::MessagesSearch::NAME)));
+    fake.on::<chat::BotsArchived>(move |_| Err(unknown(chat::BotsArchived::NAME)));
+    let mut test = open((fake, events), cx);
+    let version = companion_app::app::SERVICE_VERSION;
+    test.fake.push(ClientEvent::Link(LinkState::Ready { version: version.into(), pid: 2 }));
+    test.pass(100);
+    assert!(!test.there("Restart the service?"), "the same version alone says nothing");
+
+    test.open_search();
+    test.write("chess");
+    test.pass(400);
+    test.sees("Restart the service?");
+    test.sees(&format!("Version: {version}, an earlier build than this app"));
+    test.click("Not now");
+    test.sees("The service is older than this app. Some things wait for a restart.");
+}
+
+#[gpui_kit::test]
+fn a_missing_message_is_not_an_older_service(cx: &mut TestAppContext) {
+    let (fake, events) = daemon();
+    fake.on::<chat::MessagesSearch>(|_| Err(RpcError::new("not_found", "No such bot")));
+    let mut test = open((fake, events), cx);
+    test.open_search();
+    test.write("chess");
+    test.pass(400);
+    test.sees("Messages could not be searched. No such bot.");
+    assert!(!test.there("Restart the service?"));
+}

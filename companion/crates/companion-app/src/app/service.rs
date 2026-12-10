@@ -2,8 +2,8 @@
 
 use std::cmp::Ordering;
 
-use companion_client::call;
-use companion_protocol::{Empty, daemon, sandbox};
+use companion_client::{LinkState, call};
+use companion_protocol::{Empty, RpcError, daemon, sandbox};
 use futures::future::join_all;
 use gpui_kit::{AppContext, Context, Task};
 
@@ -35,6 +35,11 @@ pub fn is_older(running: &str, ours: &str) -> bool {
     }
 }
 
+/// The service answers so for a method it does not have, whatever its version says.
+pub(super) fn unknown_method(error: &RpcError) -> bool {
+    error.is("not_found") && error.message.starts_with("unknown method ")
+}
+
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct Version<'a> {
     numbers: [u64; 3],
@@ -57,6 +62,14 @@ impl App {
     /// The version of the running service when it is older than this app.
     pub fn older_service(&self) -> Option<&str> {
         self.older.as_deref()
+    }
+
+    /// A build of the same version from before a method was added is older too.
+    pub(super) fn lacks_method(&mut self, cx: &mut Context<Self>) {
+        if let (None, LinkState::Ready { version, .. }) = (&self.older, &self.link) {
+            self.older = Some(version.clone());
+            cx.emit(super::AppEvent::Link);
+        }
     }
 
     /// Running code tasks come from the store; computers and terminals are asked.

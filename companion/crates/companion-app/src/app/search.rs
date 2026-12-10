@@ -2,11 +2,12 @@
 
 use companion_client::{DISCONNECTED, NOT_SENT};
 use companion_protocol::{Empty, Id, chat};
-use gpui_kit::{AppContext, Context, Task};
+use gpui_kit::{Context, Task};
 
 use super::{
     App,
     rows::{Done, say, why},
+    service::unknown_method,
 };
 
 /// The most messages one search shows.
@@ -21,11 +22,12 @@ impl App {
     ) -> Task<Result<Vec<chat::MessageHit>, String>> {
         let request = chat::SearchRequest { query, limit: MESSAGES, ..Default::default() };
         let asked = self.call::<chat::MessagesSearch>(request, cx);
-        cx.background_spawn(async move {
+        cx.spawn(async move |this, cx| {
             asked.await.map_err(|error| {
                 if error.is(NOT_SENT) || error.is(DISCONNECTED) {
                     "Messages can be searched again once the service is back.".into()
-                } else if error.is("not_found") {
+                } else if unknown_method(&error) {
+                    let _ = this.update(cx, |this, cx| this.lacks_method(cx));
                     "Messages could not be searched. This needs a newer service.".into()
                 } else {
                     format!("Messages could not be searched. {}", why(&error))
@@ -36,7 +38,14 @@ impl App {
 
     pub fn archived_bots(&self, cx: &mut Context<Self>) -> Task<Result<Vec<chat::Bot>, String>> {
         let asked = self.call::<chat::BotsArchived>(Empty {}, cx);
-        cx.background_spawn(async move { asked.await.map_err(|error| why(&error)) })
+        cx.spawn(async move |this, cx| {
+            asked.await.map_err(|error| {
+                if unknown_method(&error) {
+                    let _ = this.update(cx, |this, cx| this.lacks_method(cx));
+                }
+                why(&error)
+            })
+        })
     }
 
     /// The bot comes back with its conversation, in its old place.

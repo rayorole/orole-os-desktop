@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    app::{App, AppEvent, Running, SERVICE_VERSION},
+    app::{App, AppEvent, Running, SERVICE_VERSION, is_older},
     platform::desktop,
     title_bar::{BUTTONS, DragStrip, HEIGHT, over_strip},
     ui::{Button, Dialog, Mark, State, theme},
@@ -132,6 +132,14 @@ fn question(running: &Running) -> String {
     }
 }
 
+fn version(older: &str) -> String {
+    if is_older(older, SERVICE_VERSION) {
+        format!("{older}, this app has {SERVICE_VERSION}")
+    } else {
+        format!("{older}, an earlier build than this app")
+    }
+}
+
 fn facts(older: &str, running: &Running) -> Vec<(&'static str, String)> {
     let list = |names: &[String]| if names.is_empty() { "None".to_owned() } else { names.join(", ") };
     let terminals = match running.terminals {
@@ -140,7 +148,7 @@ fn facts(older: &str, running: &Running) -> Vec<(&'static str, String)> {
         many => format!("{many} open"),
     };
     vec![
-        ("Version", format!("{older}, this app has {SERVICE_VERSION}")),
+        ("Version", version(older)),
         ("Code tasks", list(&running.tasks)),
         ("Computers", list(&running.computers)),
         ("Terminals", terminals),
