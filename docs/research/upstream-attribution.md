@@ -256,6 +256,32 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+### Fonts of Companion (`companion/crates/companion-app/assets/fonts`)
+Built into the program. Both are under the SIL Open Font License 1.1; the licence files lie beside the fonts.
+
+**Host Grotesk**, Copyright 2023 The Host Grotesk Project Authors (https://github.com/Element-Type/HostGrotesk), no reserved
+font name. Source: https://github.com/google/fonts @ 9c04d002be6c77d45d0a2e4e6508192e7911dfc8, `ofl/hostgrotesk/`. Only a
+variable font is published there, so the three weights are static instances of it, made with fonttools 4.60.1 in a temporary
+virtual environment: `python -m fontTools.varLib.instancer HostGrotesk[wght].ttf wght=400 --static --update-name-table -o
+HostGrotesk-Regular.ttf`, and the same with 500 (Medium) and 600 (SemiBold). Nothing else was changed.
+
+| File | sha256 |
+|---|---|
+| `HostGrotesk[wght].ttf` (downloaded) | 74c77b8e850d58dd3d8b22e39111a73bef3450de9fb57018ef99119f2d484f5d |
+| `OFL.txt` (downloaded), now `HostGrotesk-OFL.txt` | f04ad0873907546e160c7a79b1e42bd3cd380c7e5ee4c1b3c11f43faca1675e7 |
+| `HostGrotesk-Regular.ttf` (made) | 77101ed4606826a30e3409d8c6407750a25dd3c0a8608d580dd2322b7ea90006 |
+| `HostGrotesk-Medium.ttf` (made) | d865f724909131cd2add57c6cce9144d63700bca5a6ae002b58d7d97e1235e9d |
+| `HostGrotesk-SemiBold.ttf` (made) | f2552461fb11a6469b27e60d410ba05f03d5fa41432afd1f48e4825e75e6923e |
+
+**IBM Plex Mono**, Copyright (c) 2017 IBM Corp. with Reserved Font Name "Plex". Source: https://github.com/google/fonts @
+431022a4eeb0e1009ba0126f41353d8ca2375a2a, `ofl/ibmplexmono/`, unmodified.
+
+| File | sha256 |
+|---|---|
+| `IBMPlexMono-Regular.ttf` | 6a3412f058c7d8dfd9170c41e85ade48e5156ecb89356110ca57a0a27734af46 |
+| `IBMPlexMono-Medium.ttf` | a9b4c49bb299e05b5f6c481e7fb5e78943d2793249a0c8874ab574a2d1ea6755 |
+| `OFL.txt`, now `IBMPlexMono-OFL.txt` | 7e6b2818edbd8f6a01ae80641cc8f16a51080d08fb4e532be3a0b6f74adb07da |
+
 ## Dependencies used without copying source
 | Project | Version | Licence | Use |
 |---|---|---|---|
