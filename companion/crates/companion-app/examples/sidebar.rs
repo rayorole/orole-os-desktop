@@ -1,5 +1,5 @@
 //! The window with every mark, without a service: `cargo run -p companion-app --example sidebar -- dark many request`.
-//! `dark` is the mode, `many` adds 300 bots, `request` one line at the top, and `broken` refuses every change.
+//! `dark` is the mode, `many` adds 300 bots, `request` one line at the top, `long` one with a long text, and `broken` refuses every change.
 #![windows_subsystem = "windows"]
 
 use companion_app::{app::App, shell, ui};
@@ -90,7 +90,10 @@ fn main() {
         ]))
     });
     let asked = |id: &str, detail: &str| json!({ "id": id, "actor": "cli", "action": "git.push", "resource": "website", "detail": detail });
-    let waiting = if request {
+    let waiting = if has("long") {
+        let lines: String = (1..=60).map(|n| format!("{n}. The weekly note number {n} is read.\n")).collect();
+        json!([asked("r1", &format!("Read the notes of this week.\n{lines}rm -rf C:\\code"))])
+    } else if request {
         json!([asked("r1", "Push 3 commits to main"), asked("r2", "Run it")])
     } else {
         json!([])

@@ -61,15 +61,16 @@ impl Sidebar {
         let from = focus.clone();
         let menu = cx.new(|cx| Popup::new(from, window, cx));
         let follow = [
-            cx.subscribe(&app, |this, _, event, cx| match event {
+            cx.subscribe_in(&app, window, |this, _, event, window, cx| match event {
                 AppEvent::Data(_) => this.refresh(cx),
                 AppEvent::Route => {
+                    this.refresh(cx);
                     if let Some(target) = this.app.read(cx).target() {
                         this.reveal(&Spot::Row(target));
                     }
                     cx.notify();
                 }
-                AppEvent::Ui => this.follow_ui(cx),
+                AppEvent::Ui => this.follow_ui(window, cx),
                 AppEvent::Link => {}
             }),
             cx.observe(&menu, |this, menu, cx| {
@@ -107,13 +108,21 @@ impl Sidebar {
     /// Takes over what the store has, and draws again only when something in the list changed.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.order.hold(self.over || self.menu_of.is_some() || self.rename.is_some());
+        self.arrange(true, cx);
+    }
+
+    /// Opening an old task makes it seen. It keeps its row while it is open, and with `keep` while the order waits.
+    fn arrange(&mut self, keep: bool, cx: &mut Context<Self>) {
         let app = self.app.read(cx);
-        let sidebar = self.order.arrange(app.store().sidebar(now_ms(), self.older));
+        let open = app.target();
+        let stays = |target: &Target| open.as_ref() == Some(target) || keep && self.order.keeps(target);
+        let sidebar = app.store().sidebar_keeping(now_ms(), self.older, stays);
+        let sidebar = self.order.arrange(sidebar);
         let lines = Lines::new(sidebar, (app.loaded(Changes::BOTS), app.loaded(Changes::TASKS)));
         if lines == self.lines {
             return;
         }
-        let selected = app.target().map(Spot::Row);
+        let selected = open.map(Spot::Row);
         let top = |lines: &Lines| selected.as_ref().and_then(|spot| lines.top_of(spot));
         if top(&lines) != top(&self.lines) {
             self.moved += 1;
@@ -123,9 +132,16 @@ impl Sidebar {
         cx.notify();
     }
 
-    fn follow_ui(&mut self, cx: &mut Context<Self>) {
+    fn follow_ui(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let hidden = self.app.read(cx).ui().sidebar_hidden;
         if std::mem::replace(&mut self.hidden, hidden) != hidden {
+            if hidden {
+                Popup::close(&self.menu, window, cx);
+                self.end_rename(window, cx);
+                // The list that is gone does not tell it.
+                (self.over, self.over_row) = (false, None);
+                self.refresh(cx);
+            }
             self.leaving = (hidden && !cx.reduce_motion()).then(|| {
                 cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(LEAVE).await;

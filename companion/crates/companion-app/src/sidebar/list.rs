@@ -2,9 +2,9 @@
 
 use companion_state::{Mark as Marked, Row as Item, Target};
 use gpui_kit::{
-    AnyElement, Bounds, Context, InteractiveElement, IntoElement, ParentElement, Role, SharedString,
-    StatefulInteractiveElement, Styled, Window, base::TestSupportExt, component::scroll::Scrollbar, div,
-    prelude::FluentBuilder, px,
+    AnyElement, Bounds, Context, HoverListenerMode, InteractiveElement, IntoElement, ParentElement, Role,
+    SharedString, StatefulInteractiveElement, Styled, Window, base::TestSupportExt,
+    component::scroll::Scrollbar, div, prelude::FluentBuilder, px,
 };
 
 use super::{
@@ -42,7 +42,12 @@ impl Sidebar {
         let at = if keys { self.place(&spots, cx) } else { None };
         let selected = self.app.read(cx).target().and_then(|target| self.lines.top_of(&Spot::Row(target)));
 
-        let drawn = self.lines.between(from - SPARE, to + SPARE).map(|index| {
+        let in_view = self.lines.between(from - SPARE, to + SPARE);
+        // Without its row, the text field would lose the focus.
+        let typed = self.rename.as_ref().and_then(|rename| {
+            self.lines.index_of(&Spot::Row(rename.target.clone())).filter(|index| !in_view.contains(index))
+        });
+        let drawn = in_view.chain(typed).map(|index| {
             let (line, top) = self.lines.get(index);
             div().absolute().top(px(top)).left_0().right_0().child(self.line(line, &spots, at, cx))
         });
@@ -66,6 +71,8 @@ impl Sidebar {
             .pb(px(10.))
             .child(all)
             .on_key_down(cx.listener(Self::on_key))
+            // A key does not move the pointer away.
+            .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(|this, over, _, cx| {
                 this.over = *over;
                 this.refresh(cx);

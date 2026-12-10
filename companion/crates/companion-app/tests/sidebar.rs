@@ -259,8 +259,50 @@ fn the_order_waits_while_the_pointer_is_over_the_list(cx: &mut TestAppContext) {
     test.fake.on::<chat::BotsList>(|_| Ok(json!([bot("b1", "Chief", 2000), bot("b2", "Study", 9000)])));
     test.push(DaemonEvent::parse("chat.bot", json!({ "id": "b2", "action": "saved" })).unwrap());
     assert_eq!(test.rows()[..2], ["Chief", "Study"]);
+    // A key does not move the pointer.
+    test.press("shift");
+    assert_eq!(test.rows()[..2], ["Chief", "Study"]);
+    test.fake.on::<chat::BotsList>(|_| Ok(json!([bot("b1", "Chief", 2000), bot("b2", "Study", 9500)])));
+    test.push(DaemonEvent::parse("chat.bot", json!({ "id": "b2", "action": "saved" })).unwrap());
+    assert_eq!(test.rows()[..2], ["Chief", "Study"]);
     test.away();
     assert_eq!(test.rows()[..2], ["Study", "Chief"]);
+}
+
+#[gpui_kit::test]
+fn what_was_new_stays_while_it_is_open_or_under_the_pointer(cx: &mut TestAppContext) {
+    let old = |id: &str, title: &str, day: u8| {
+        let at = format!("2020-01-0{day}T00:00:00Z");
+        let more = json!({ "status": "done", "turns": 1, "startedAt": at, "updatedAt": at });
+        with(task(id, title, 1), more)
+    };
+    let tasks = json!([old("t1", "First", 3), old("t2", "Second", 2), old("t3", "Third", 1)]);
+    let (fake, events) = daemon(Value::Null, tasks);
+    fake.on::<settings::List>(|_| Ok(json!({ "companion.seen": { "since": 1, "bots": {}, "tasks": {} } })));
+    let mut test = open((fake, events), cx);
+    test.app.update(test.cx, |app, cx| app.set_in_front(true, cx));
+    test.pass(20);
+    let all = ["First", "Second", "Third"];
+    assert_eq!(test.rows(), all);
+
+    test.click("First");
+    assert_eq!(test.rows(), all);
+    test.click("Second");
+    assert_eq!(test.rows(), all, "the next one does not slide under the pointer");
+    test.away();
+    assert_eq!(test.rows(), ["Second", "Third", "Show older"], "the one that is open stays");
+    let on = test.cx.update(|window, _| window.find_by_label("Second").selected());
+    assert_eq!(on, Some(true));
+
+    test.click("Show older");
+    assert_eq!(test.rows(), ["Second", "Third", "First", "Hide older"], "what comes goes last meanwhile");
+    test.click("Hide older");
+    assert_eq!(test.rows(), ["Second", "Third", "Show older"], "it does what it says at once");
+    test.click("Automations");
+    assert_eq!(test.rows(), ["Third", "Show older"]);
+    test.app.update(test.cx, |app, cx| app.go(Route::Task("t1".into()), cx));
+    test.pass(20);
+    assert_eq!(test.rows(), ["First", "Third", "Show older"], "also when it was opened elsewhere");
 }
 
 #[gpui_kit::test]
@@ -392,6 +434,31 @@ fn a_bot_is_renamed_in_place(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn scrolling_does_not_end_a_rename(cx: &mut TestAppContext) {
+    let bots: Vec<_> = (0..400).map(|n| bot(&format!("b{n}"), &format!("Bot {n}"), 10_000 - n)).collect();
+    let mut test = open(daemon(json!(bots), Value::Null), cx);
+    test.fake.on::<chat::BotsGet>(|_| Ok(bot("b2", "Bot 2", 1)));
+    test.fake.on::<chat::BotsSave>(|params| Ok(bot("b2", params["name"].as_str().unwrap(), 1)));
+    let scroll = |test: &mut Test, by: f32| {
+        let position = test.place("Bots and code tasks").center();
+        let delta = ScrollDelta::Pixels(point(px(0.), px(by)));
+        test.cx.simulate_event(ScrollEvent { position, delta, ..Default::default() });
+        test.pass(20);
+    };
+    test.right_click("Bot 2");
+    test.click("Rename");
+    test.write("Half a na");
+    scroll(&mut test, -6200.);
+    assert!(test.rows().contains(&"Bot 205".into()) && !test.rows().contains(&"Bot 1".into()));
+    assert!(test.calls::<chat::BotsSave>().is_empty());
+    test.write("me");
+    scroll(&mut test, 9000.);
+    test.press("enter");
+    let saved = test.calls::<chat::BotsSave>();
+    assert_eq!(saved.iter().map(|bot| &bot["name"]).collect::<Vec<_>>(), [&json!("Half a name")]);
+}
+
+#[gpui_kit::test]
 fn a_name_that_is_refused_can_be_corrected(cx: &mut TestAppContext) {
     let mut test = some(cx);
     test.fake.on::<agents::Rename>(|_| no("title is too long"));
@@ -448,7 +515,8 @@ fn archiving_a_bot_says_what_goes_and_then_goes_home(cx: &mut TestAppContext) {
 
 fn names(test: &Test) -> Vec<&'static str> {
     let of_task = |(name, _): &(&'static str, Value)| {
-        [agents::Stop::NAME, agents::Review::NAME, agents::Remove::NAME].contains(name)
+        [agents::Stop::NAME, projects::WorktreesRemove::NAME, agents::Review::NAME, agents::Remove::NAME]
+            .contains(name)
     };
     test.fake.calls().into_iter().filter(of_task).map(|(name, _)| name).collect()
 }
@@ -475,32 +543,107 @@ fn deleting_a_running_task_stops_it_first_and_keeps_its_worktree(cx: &mut TestAp
     assert!(test.rows().is_empty() && test.there("No code tasks yet"));
 }
 
+fn stopped() -> Value {
+    with(running(), json!({ "live": false, "status": "stopped" }))
+}
+
+fn delete_with_worktree(test: &mut Test) {
+    test.right_click("Fix the export");
+    test.click("Delete");
+    test.click("Also delete its worktree");
+    test.click("Delete code task");
+}
+
+/// The worktrees of the project, as the service lists them.
+fn worktrees(own: bool) -> Value {
+    let mut all = vec![
+        json!({ "id": "w0", "projectId": "p1", "path": "C:\\code\\website", "isMain": true }),
+        json!({ "id": "w1", "projectId": "p1", "path": "C:\\worktrees\\b" }),
+    ];
+    all.extend(own.then(|| json!({ "id": "w2", "projectId": "p1", "path": "c:\\Worktrees\\a" })));
+    json!(all)
+}
+
 #[gpui_kit::test]
 fn the_worktree_goes_too_when_the_owner_ticks_it(cx: &mut TestAppContext) {
     let mut test = open(daemon(Value::Null, json!([running()])), cx);
-    test.fake.on::<agents::Review>(|_| no("the folder is in use"));
+    test.fake.on::<agents::Stop>(|_| Ok(stopped()));
+    test.fake.on::<agents::Get>(|_| Ok(stopped()));
+    test.fake.on::<projects::WorktreesList>(|_| Ok(worktrees(true)));
+    test.fake.on::<projects::WorktreesRemove>(|_| no("the folder is in use"));
     test.fake.on::<agents::Remove>(|_| no("the database is locked"));
-    let delete = |test: &mut Test| {
-        test.right_click("Fix the export");
-        test.click("Delete");
-        test.click("Also delete its worktree");
-        test.click("Delete code task");
-    };
-    delete(&mut test);
-    assert_eq!(names(&test), [agents::Review::NAME]);
+    let (stop, tree, remove) = (agents::Stop::NAME, projects::WorktreesRemove::NAME, agents::Remove::NAME);
+    delete_with_worktree(&mut test);
+    assert_eq!(names(&test), [stop, tree], "never a review: the service would ask the owner again");
+    assert_eq!(test.calls::<projects::WorktreesList>(), [json!({ "projectId": "p1" })]);
     assert!(test.there("The code task was not deleted. The folder is in use."));
     assert_eq!(test.rows(), ["Fix the export"]);
 
-    test.fake.on::<agents::Review>(|params| {
-        assert_eq!((&params["id"], &params["decision"]), (&json!("t1"), &json!("discard")));
-        Ok(with(running(), json!({ "live": false, "status": "stopped" })))
+    test.fake.on::<projects::WorktreesRemove>(|params| {
+        assert_eq!(params, json!({ "id": "w2", "force": true }));
+        Ok(Value::Null)
     });
-    delete(&mut test);
+    delete_with_worktree(&mut test);
     let half = "Its worktree is deleted, but the code task is not. The database is locked.";
     assert!(test.there(half), "what did happen is said");
+
+    // The worktree is gone now, so a second try deletes only the task.
+    test.fake.on::<projects::WorktreesList>(|_| Ok(worktrees(false)));
+    test.fake.on::<projects::WorktreesRemove>(|_| no("not found: worktree w2"));
     test.fake.on::<agents::Remove>(|_| Ok(Value::Null));
-    delete(&mut test);
+    delete_with_worktree(&mut test);
+    assert_eq!(names(&test).last(), Some(&remove));
+    assert_eq!(test.calls::<projects::WorktreesRemove>().len(), 2);
     assert!(test.rows().is_empty());
+}
+
+#[gpui_kit::test]
+fn a_worktree_is_never_deleted_under_a_task_that_runs(cx: &mut TestAppContext) {
+    let mut test = open(daemon(Value::Null, json!([running()])), cx);
+    test.fake.on::<agents::Stop>(|_| no("access is denied"));
+    test.fake.on::<agents::Get>(|_| Ok(running()));
+    delete_with_worktree(&mut test);
+    assert_eq!(names(&test), [agents::Stop::NAME]);
+    assert!(test.there("The code task was not deleted. It is still running."));
+}
+
+#[gpui_kit::test]
+fn a_worktree_that_the_service_does_not_know_is_not_called_deleted(cx: &mut TestAppContext) {
+    let here = json!({ "dir": std::env::temp_dir() });
+    let task = with(stopped(), here);
+    let mut test = open(daemon(Value::Null, json!([task.clone()])), cx);
+    test.fake.on::<agents::Get>(move |_| Ok(task.clone()));
+    test.fake.on::<projects::WorktreesList>(|_| Ok(worktrees(false)));
+    delete_with_worktree(&mut test);
+    assert!(names(&test).is_empty());
+    let why = "The service does not know its worktree. You can delete the code task without it.";
+    assert!(test.there(&format!("The code task was not deleted. {why}")));
+}
+
+#[gpui_kit::test]
+fn an_answer_that_never_came_is_said_in_full(cx: &mut TestAppContext) {
+    let mut test = open(daemon(Value::Null, json!([stopped()])), cx);
+    let late = || Err(RpcError::new("timeout", "call timed out"));
+    test.fake.on::<agents::Get>(|_| Ok(stopped()));
+    test.fake.on::<projects::WorktreesList>(|_| Ok(worktrees(true)));
+    test.fake.on::<projects::WorktreesRemove>(move |_| late());
+    delete_with_worktree(&mut test);
+    let part = "The code task was not deleted, but a part of its worktree may be.";
+    assert!(test.there(&format!("{part} The service did not answer in time.")));
+    test.fake.on::<agents::SetPinned>(move |_| late());
+    test.right_click("Fix the export");
+    test.click("Pin");
+    assert!(test.there("The service did not answer in time. Check if it was done before you try again."));
+}
+
+#[gpui_kit::test]
+fn a_worktree_that_was_discarded_is_not_offered(cx: &mut TestAppContext) {
+    let task = with(stopped(), json!({ "review": "discarded", "pinned": true }));
+    let mut test = open(daemon(Value::Null, json!([task])), cx);
+    test.click("Show older");
+    test.right_click("Fix the export");
+    test.click("Delete");
+    assert!(test.there("Delete Fix the export?") && !test.there("Also delete its worktree"));
 }
 
 #[gpui_kit::test]
@@ -541,6 +684,43 @@ fn ctrl_b_hides_the_sidebar_and_it_is_remembered(cx: &mut TestAppContext) {
     assert!(test.there("Chief") && !test.there("Show sidebar"));
     test.pass(1000);
     assert_eq!(test.saved("companion.ui").unwrap().get("sidebarHidden"), None, "the default is not written");
+}
+
+#[gpui_kit::test]
+fn ctrl_b_counts_before_the_settings_are_there(cx: &mut TestAppContext) {
+    let (fake, events) = daemon(json!([bot("b1", "Chief", 1)]), Value::Null);
+    fake.hold::<settings::List>();
+    let mut test = open((fake, events), cx);
+    test.press("ctrl-b");
+    test.fake.on::<settings::List>(|_| Ok(json!({ "companion.ui": { "sidebarHidden": true } })));
+    test.pass(1000);
+    assert!(test.app.read_with(test.cx, |app, _| app.loaded(companion_state::Changes::SETTINGS)));
+    assert!(test.app.read_with(test.cx, |app, _| app.ui().sidebar_hidden));
+}
+
+#[gpui_kit::test]
+fn nothing_of_the_sidebar_stays_when_it_is_hidden(cx: &mut TestAppContext) {
+    let mut test = some(cx);
+    test.right_click("Chief");
+    assert!(test.there("Rename"));
+    test.press("ctrl-b");
+    assert!(!test.there("Rename"), "its menu closes with it");
+    test.press("ctrl-b");
+    test.pass(500);
+    test.right_click("Chief");
+    test.click("Rename");
+    test.write("Half a na");
+    test.press("ctrl-b");
+    test.pass(500);
+    assert!(test.calls::<chat::BotsGet>().is_empty(), "half a name is not saved");
+
+    // The pointer is not over it any more.
+    test.away();
+    test.press("ctrl-b");
+    test.pass(500);
+    test.fake.on::<chat::BotsList>(|_| Ok(json!([bot("b1", "Chief", 2000), bot("b2", "Study", 9000)])));
+    test.push(DaemonEvent::parse("chat.bot", json!({ "id": "b2", "action": "saved" })).unwrap());
+    assert_eq!(test.rows()[..2], ["Study", "Chief"]);
 }
 
 #[gpui_kit::test]
@@ -602,16 +782,67 @@ fn a_request_of_nobody_is_one_line_at_the_top(cx: &mut TestAppContext) {
     let text = test
         .cx
         .update(|window, _| window.find_by_label("Allow this?").description().unwrap_or_default().to_owned());
-    assert!(text.contains(detail) && text.contains("git.push website") && text.contains("cli"), "{text}");
+    for part in [detail, "Asked by: The command line", "Action: git.push", "Applies to: website"] {
+        assert!(text.contains(part), "{text}");
+    }
     test.press("escape");
     assert!(test.calls::<policy::Resolve>().is_empty(), "closing it is no answer");
     test.click("Review");
     test.click("Allow once");
     assert_eq!(test.calls::<policy::Resolve>(), [json!({ "id": "r1", "allow": true, "remember": false })]);
+    test.fake.on::<policy::PendingList>(|_| Err(RpcError::new("timeout", "call timed out")));
+    test.click("Review");
+    assert!(test.there("The request could not be read. The service did not answer in time."));
+    test.fake.on::<policy::PendingList>(|_| Ok(json!([asked("r2", "Second")])));
     test.click("Review");
     test.click("Don’t allow");
     assert_eq!(test.calls::<policy::Resolve>()[1], json!({ "id": "r2", "allow": false, "remember": false }));
     assert!(!test.there("Review"), "nothing waits any more");
+}
+
+#[gpui_kit::test]
+fn a_long_request_never_hides_what_is_asked(cx: &mut TestAppContext) {
+    let (fake, events) = daemon(Value::Null, Value::Null);
+    let mut detail = "A note of this week is read.\n".repeat(68);
+    detail.push_str("rm -rf C:\\code");
+    let resource = format!("http/POST https://example.com/{}", "a-long-path/".repeat(40));
+    let request = json!({
+        "id": "r1", "actor": "automation:a1", "action": "http.request", "resource": resource,
+        "detail": detail, "reason": "action changes data", "createdAt": 5,
+    });
+    fake.on::<policy::PendingList>(move |_| Ok(json!([request])));
+    let mut test = open((fake, events), cx);
+    test.cx.simulate_resize(gpui_kit::size(px(960.), px(600.)));
+    test.pass(20);
+    test.click("Review");
+    test.pass(500);
+    let dialog = test.place("Allow this?");
+    assert!(dialog.top() >= px(0.) && dialog.bottom() <= px(600.), "{dialog:?}");
+    let text = |test: &mut Test| test.cx.update(|window, _| window.find_all("dialog-text")[0].bounds());
+    let view = test.cx.update(|window, _| window.find_all("dialog-view")[0].bounds());
+    let facts =
+        ["Asked by: An automation".into(), "Action: http.request".into(), format!("Applies to: {resource}")];
+    for fact in &facts {
+        let place = test.place(fact);
+        assert!(place.top() > dialog.top() && place.bottom() <= view.top(), "{fact}: {place:?}");
+    }
+    let yes = test.place("Allow once");
+    assert!(view.size.height >= px(60.) && yes.top() >= view.bottom(), "{view:?} {yes:?} {dialog:?}");
+    let said = test
+        .cx
+        .update(|window, _| window.find_by_label("Allow this?").description().unwrap_or_default().to_owned());
+    assert!(!said.contains("action changes data"), "{said}");
+
+    let start = text(&mut test);
+    assert!(start.bottom() > view.bottom());
+    test.press("down");
+    assert!(text(&mut test).top() < start.top());
+    test.press("pagedown end");
+    assert!((text(&mut test).bottom() - view.bottom()).abs() < px(1.), "the end can be read by keyboard");
+    test.press("down");
+    assert!((text(&mut test).bottom() - view.bottom()).abs() < px(1.));
+    test.press("home");
+    assert_eq!(text(&mut test), start);
 }
 
 #[gpui_kit::test]

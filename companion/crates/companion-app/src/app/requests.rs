@@ -7,31 +7,54 @@ use gpui_kit::{AppContext, Context, Task};
 
 use super::{
     App,
-    rows::{Done, say},
+    rows::{Done, say, why},
 };
 
 /// All that is asked. A line has room for a part of it only.
 pub struct Request {
     pub title: String,
+    /// Who asks for what. The text may come from a bot or an outside tool, so it cannot be trusted to say that.
+    pub facts: Vec<(&'static str, String)>,
     pub text: String,
     /// The names of a yes and a no.
     pub answers: (&'static str, &'static str),
 }
 
-fn permission(asked: &policy::Pending) -> Request {
-    let what = format!("{} {}", asked.action, asked.resource);
-    let parts = [asked.detail.trim(), asked.reason.trim(), what.trim()];
-    let mut text = parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n\n");
-    if !asked.actor.is_empty() {
-        text.push_str(&format!("\n\nAsked by {}.", asked.actor));
+/// One that has a page of its own shows its requests there. These have none, or it is gone.
+fn who(actor: &str) -> String {
+    match actor.split_once(':').unwrap_or((actor, "")) {
+        ("user", "") => "You".into(),
+        ("cli", "") => "The command line".into(),
+        ("system", "") => "Orole OS".into(),
+        ("automation", _) => "An automation".into(),
+        ("bot", _) => "A bot".into(),
+        ("agent", "external") => "A program outside Orole OS".into(),
+        ("agent", _) => "A code task".into(),
+        ("plugin", name) => format!("The plugin {name}"),
+        _ => actor.into(),
     }
-    Request { title: "Allow this?".into(), text, answers: ("Allow once", "Don’t allow") }
+}
+
+/// `reason` is left out: it names the rule of the service that led to asking.
+fn permission(asked: &policy::Pending) -> Request {
+    let facts = [
+        ("Asked by", who(&asked.actor)),
+        ("Action", asked.action.clone()),
+        ("Applies to", asked.resource.clone()),
+    ];
+    Request {
+        title: "Allow this?".into(),
+        facts: facts.into_iter().filter(|(_, fact)| !fact.trim().is_empty()).collect(),
+        text: asked.detail.trim().into(),
+        answers: ("Allow once", "Don’t allow"),
+    }
 }
 
 fn approval(asked: &automations::Approval) -> Request {
     let name = asked.name.trim();
     Request {
         title: if name.is_empty() { "An automation waits for you".into() } else { name.into() },
+        facts: vec![],
         text: asked.message.trim().into(),
         answers: ("Approve", "Don’t approve"),
     }
@@ -55,7 +78,7 @@ impl App {
                     _ => None,
                 })
             };
-            found.await.map_err(|error: RpcError| say("The request could not be read.", &error))
+            found.await.map_err(|error: RpcError| format!("The request could not be read. {}", why(&error)))
         })
     }
 

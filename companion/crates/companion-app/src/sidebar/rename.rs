@@ -105,7 +105,7 @@ impl Sidebar {
         .detach();
     }
 
-    fn end_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn end_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(rename) = self.rename.take() else { return };
         if rename.text.focus_handle(cx).is_focused(window) {
             self.focus.focus(window, cx);

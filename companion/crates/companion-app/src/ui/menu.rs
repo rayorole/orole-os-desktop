@@ -133,6 +133,10 @@ impl Popup {
         set(this, !open || before != place, window, cx);
     }
 
+    pub fn close(this: &Entity<Self>, window: &mut Window, cx: &mut App) {
+        set(this, false, window, cx);
+    }
+
     /// Draw it in the view that keeps it, and observe it there. `items` is asked for while it is open.
     pub fn draw(
         this: &Entity<Self>,

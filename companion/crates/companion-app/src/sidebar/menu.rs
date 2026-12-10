@@ -118,6 +118,10 @@ fn delete(app: &Entity<App>, id: &str, name: &str, cx: &gpui_kit::App) -> Dialog
     let worktree = Rc::new(Cell::new(false));
     let (app, id, also) = (app.clone(), id.to_owned(), worktree.clone());
     let dialog = Dialog::new(format!("Delete {name}?"), text, "Delete code task", move |_, cx| {
+        if also.get() {
+            // Many files take a while.
+            Toast::new("Deleting the code task and its worktree…").show(cx);
+        }
         Toast::if_failed(app.update(cx, |app, cx| app.delete_task(id.clone(), also.get(), cx)), cx);
     })
     .risk();

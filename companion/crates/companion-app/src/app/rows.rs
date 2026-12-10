@@ -1,7 +1,9 @@
 //! What the owner does to a bot or a task from its row. Each gives a sentence to show when it did not work.
 
-use companion_client::{DISCONNECTED, call};
-use companion_protocol::{DaemonEvent, Id, RpcError, agents, chat};
+use std::path::Path;
+
+use companion_client::{DISCONNECTED, Daemon, call};
+use companion_protocol::{DaemonEvent, Id, RpcError, agents, chat, projects};
 use companion_state::{Row, Target};
 use gpui_kit::{AppContext, Context, Task};
 
@@ -10,11 +12,23 @@ use super::{App, Route, now_ms};
 /// `Err` says what happened, in words for the owner.
 pub type Done = Task<Result<(), String>>;
 
+const TOO_LATE: &str = "timeout";
+
 /// Whether it ran is not known after some errors, so then only those are told.
 pub(super) fn say(what: &str, error: &RpcError) -> String {
-    let unsure = [DISCONNECTED, "timeout", "bad_reply"].iter().any(|code| error.is(code));
-    let why = sentence(&error.message);
-    if unsure { why } else { format!("{what} {why}") }
+    let why = why(error);
+    if error.is(DISCONNECTED) {
+        why
+    } else if error.is(TOO_LATE) || error.is("bad_reply") {
+        format!("{why} Check if it was done before you try again.")
+    } else {
+        format!("{what} {why}")
+    }
+}
+
+/// For a question that changes nothing, this is enough after what did not work.
+pub(super) fn why(error: &RpcError) -> String {
+    if error.is(TOO_LATE) { "The service did not answer in time.".into() } else { sentence(&error.message) }
 }
 
 /// The service writes some of its errors as Go does: "the folder is in use".
@@ -42,6 +56,42 @@ fn bot_event(id: &str, action: chat::BotAction) -> DaemonEvent {
 
 fn task_event(session: agents::Session) -> DaemonEvent {
     DaemonEvent::AgentUpdated(Box::new(session))
+}
+
+fn same_folder(a: &str, b: &str) -> bool {
+    let plain = |path: &str| {
+        let real = std::fs::canonicalize(path).map(|real| real.to_string_lossy().into_owned());
+        real.unwrap_or_else(|_| path.into()).replace('/', "\\").trim_end_matches('\\').to_lowercase()
+    };
+    plain(a) == plain(b)
+}
+
+/// Deletes the folder of a task that does not run, also what was not committed. It may be gone already.
+/// Not with `agents.review`: the owner said yes already, and that asks again.
+async fn delete_worktree(daemon: &dyn Daemon, task: Id) -> Result<(), String> {
+    let kept = "The code task was not deleted.";
+    let unread = |error| format!("{kept} {}", why(&error));
+    let task = call::<agents::Get>(daemon, task).await.map_err(unread)?;
+    if task.live {
+        return Err(format!("{kept} It is still running."));
+    }
+    let of = projects::ProjectRef { project_id: task.project_id };
+    let all = call::<projects::WorktreesList>(daemon, of).await.map_err(unread)?;
+    let Some(found) = all.into_iter().find(|tree| !tree.is_main && same_folder(&tree.path, &task.dir)) else {
+        if Path::new(&task.dir).exists() {
+            let why = "The service does not know its worktree. You can delete the code task without it.";
+            return Err(format!("{kept} {why}"));
+        }
+        return Ok(());
+    };
+    let remove = projects::WorktreeRemoveRequest { id: found.id, force: true };
+    call::<projects::WorktreesRemove>(daemon, remove).await.map(drop).map_err(|error| {
+        if error.is(TOO_LATE) {
+            format!("The code task was not deleted, but a part of its worktree may be. {}", why(&error))
+        } else {
+            say(kept, &error)
+        }
+    })
 }
 
 impl App {
@@ -138,30 +188,29 @@ impl App {
             other != id
                 && self.store.task(other).is_some_and(|other| other.dir.eq_ignore_ascii_case(&task.dir))
         };
-        local && task.worktree_owned && !task.dir.is_empty() && !others.any(shares)
+        let there = task.worktree_owned && task.review != agents::ReviewState::Discarded;
+        local && there && !task.dir.is_empty() && !others.any(shares)
     }
 
     /// Stops it first. With `worktree`, its folder goes too, also what was not committed; its branch stays.
     pub fn delete_task(&mut self, id: String, worktree: bool, cx: &mut Context<Self>) -> Done {
+        if worktree && !self.has_own_worktree(&id) {
+            let why = "The code task was not deleted, because its worktree changed meanwhile. Try again.";
+            return Task::ready(Err(why.into()));
+        }
         let runs = self.store.task(&id).is_some_and(|task| task.live);
         let (daemon, task) = (self.daemon.clone(), Id::new(id.clone()));
         let asked = cx.background_spawn(async move {
-            let failed = |error| say("The code task was not deleted.", &error);
-            if worktree {
-                let discard = agents::ReviewRequest {
-                    id: task.id.clone(),
-                    decision: agents::ReviewDecision::Discard,
-                    note: "".into(),
-                };
-                call::<agents::Review>(&*daemon, discard).await.map_err(failed)?;
-                let failed = |error| say("Its worktree is deleted, but the code task is not.", &error);
-                return call::<agents::Remove>(&*daemon, task).await.map_err(failed);
-            }
             if runs {
-                // It may have ended meanwhile. If it still runs, the service refuses to remove it.
+                // It may have ended meanwhile. If it still runs, it is not deleted.
                 let _ = call::<agents::Stop>(&*daemon, task.clone()).await;
             }
-            call::<agents::Remove>(&*daemon, task).await.map_err(failed)
+            let mut failed = "The code task was not deleted.";
+            if worktree {
+                delete_worktree(&*daemon, task.clone()).await?;
+                failed = "Its worktree is deleted, but the code task is not.";
+            }
+            call::<agents::Remove>(&*daemon, task).await.map_err(|error| say(failed, &error))
         });
         cx.spawn(async move |this, cx| {
             asked.await?;
@@ -194,6 +243,8 @@ mod tests {
         let error = |code, text| say("It was not deleted.", &RpcError::new(code, text));
         assert_eq!(error("internal", "the folder is in use"), "It was not deleted. The folder is in use.");
         assert_eq!(error("internal", "Why? "), "It was not deleted. Why?");
+        let late = "The service did not answer in time. Check if it was done before you try again.";
+        assert_eq!(error("timeout", "call timed out"), late);
         assert_eq!(error(DISCONNECTED, "The request may have run."), "The request may have run.");
     }
 }

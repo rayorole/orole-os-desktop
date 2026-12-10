@@ -61,8 +61,10 @@ impl Requests {
                 }
             };
             let (yes, no) = request.answers;
-            let dialog =
-                Dialog::new(request.title, request.text, yes, answer(true)).no(no).on_no(answer(false));
+            let dialog = Dialog::new(request.title, request.text, yes, answer(true))
+                .facts(request.facts)
+                .no(no)
+                .on_no(answer(false));
             cx.update(|window, cx| dialog.open(window, cx))
         })
         .detach();

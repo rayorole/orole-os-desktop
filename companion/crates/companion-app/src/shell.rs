@@ -24,7 +24,10 @@ pub fn init(cx: &mut gpui_kit::App) {
     cx.on_action(|_: &Back, cx| App::get(cx).update(cx, App::back));
     cx.on_action(|_: &ResetTheme, cx| App::get(cx).update(cx, App::reset_theme));
     cx.on_action(|_: &ToggleSidebar, cx| {
-        App::get(cx).update(cx, |app, cx| app.change_ui(|ui| ui.sidebar_hidden = !ui.sidebar_hidden, cx));
+        App::get(cx).update(cx, |app, cx| {
+            let hidden = !app.ui().sidebar_hidden;
+            app.change_ui(move |ui| ui.sidebar_hidden = hidden, cx);
+        });
     });
     cx.on_action(|_: &Search, cx| Toast::new("Search is not there yet.").show(cx));
     cx.bind_keys([KeyBinding::new("alt-left", Back, None), KeyBinding::new("ctrl-b", ToggleSidebar, None)]);

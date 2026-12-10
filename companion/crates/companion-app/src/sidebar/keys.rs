@@ -20,7 +20,7 @@ impl Sidebar {
             Spot::Row(Target::Task(id)) => Route::Task(id.clone()),
             Spot::Older => {
                 self.older = !self.older;
-                return self.refresh(cx);
+                return self.arrange(false, cx);
             }
         };
         self.app.update(cx, |app, cx| app.go(route, cx));

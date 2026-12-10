@@ -110,9 +110,12 @@ impl Lines {
         self.all.iter().filter_map(Line::spot).collect()
     }
 
+    pub fn index_of(&self, spot: &Spot) -> Option<usize> {
+        self.all.iter().position(|line| line.spot().as_ref() == Some(spot))
+    }
+
     pub fn top_of(&self, spot: &Spot) -> Option<f32> {
-        let index = self.all.iter().position(|line| line.spot().as_ref() == Some(spot))?;
-        Some(self.tops[index])
+        self.index_of(spot).map(|index| self.tops[index])
     }
 
     pub fn row(&self, target: &Target) -> Option<&Row> {
