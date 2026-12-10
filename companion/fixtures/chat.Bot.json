@@ -60,6 +60,7 @@
     "createdAt": 1767225600123,
     "updatedAt": 1767225601123,
     "running": true,
+    "paused": true,
     "lastMessage": {
       "role": "assistant",
       "text": "Which day suits you?",

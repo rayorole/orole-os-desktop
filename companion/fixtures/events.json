@@ -332,7 +332,7 @@
   },
   "chat.bot": {
     "id": "bot-1",
-    "action": "archived"
+    "action": "restored"
   },
   "chat.call.delta": {
     "botId": "bot-1",

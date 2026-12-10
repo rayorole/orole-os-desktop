@@ -2,12 +2,15 @@ package daemon_test
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/rayorole/orole-os-desktop/internal/chat"
 	"github.com/rayorole/orole-os-desktop/internal/daemon"
 	"github.com/rayorole/orole-os-desktop/internal/daemon/control"
+	"github.com/rayorole/orole-os-desktop/internal/ipc"
 	"github.com/rayorole/orole-os-desktop/internal/llm"
 	"github.com/rayorole/orole-os-desktop/internal/notifications"
 )
@@ -122,4 +125,99 @@ func TestChatOverIPCWithoutProvider(t *testing.T) {
 	if len(page.Messages) != 0 {
 		t.Fatalf("clear left %d messages", len(page.Messages))
 	}
+}
+
+func TestRestoreKeepsConversationAndMemory(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("OROLE_HOME", dir)
+	defer daemon.UseMemoryLLMCredentials()()
+	stop := start(t, dir)
+	defer stop()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	c := control.NewClient(dir, "restore-test")
+	if err := c.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	changes := make(chan chat.BotChange, 2*chat.MaxBots)
+	c.OnEvent(func(name string, data json.RawMessage) {
+		var ch chat.BotChange
+		if name == "chat.bot" && json.Unmarshal(data, &ch) == nil {
+			changes <- ch
+		}
+	})
+	if err := c.Subscribe(ctx, "chat.bot"); err != nil {
+		t.Fatal(err)
+	}
+	must := func(method string, params, result any) {
+		t.Helper()
+		if err := c.Call(ctx, method, params, result); err != nil {
+			t.Fatalf("%s: %v", method, err)
+		}
+	}
+	code := func(method string, params any, want string) {
+		t.Helper()
+		var e *ipc.Error
+		if err := c.Call(ctx, method, params, nil); !errors.As(err, &e) || e.Code != want {
+			t.Fatalf("%s: %v, want code %s", method, err, want)
+		}
+	}
+
+	var bot, restored chat.Bot
+	must("chat.bots.save", chat.BotInput{Name: "Ada", Instructions: "Be brief."}, &bot)
+	ref, scope := chat.BotRef{ID: bot.ID}, chat.BotPrefix+bot.ID
+	must("chat.memory.entries.save", chat.MemorySaveRequest{Scope: scope, Kind: chat.KindFact, Text: "Likes tulips."}, nil)
+	var sent chat.Message
+	must("chat.send", chat.SendRequest{BotID: bot.ID, Text: "Order the tulips", ClientNonce: "n1"}, &sent)
+	code("chat.bots.restore", ref, ipc.CodeNotFound)
+	must("chat.bots.archive", ref, nil)
+
+	var hits []chat.MessageHit
+	must("chat.messages.search", chat.MessageSearchRequest{Query: "tulips"}, &hits)
+	if len(hits) != 0 {
+		t.Fatalf("an archived bot was searched: %+v", hits)
+	}
+	around := chat.MessagesAroundRequest{BotID: bot.ID, MessageID: sent.ID}
+	code("chat.messages.around", around, ipc.CodeNotFound)
+	var archived []chat.Bot
+	must("chat.bots.archived", struct{}{}, &archived)
+	if len(archived) != 1 || archived[0].ID != bot.ID {
+		t.Fatalf("archived: %+v", archived)
+	}
+
+	must("chat.bots.restore", ref, &restored)
+	if restored.ID != bot.ID || restored.Name != "Ada" || restored.Instructions != "Be brief." {
+		t.Fatalf("restored: %+v", restored)
+	}
+	for _, want := range []string{"saved", "archived", "restored"} {
+		select {
+		case ch := <-changes:
+			if ch != (chat.BotChange{ID: bot.ID, Action: want}) {
+				t.Fatalf("event %+v, want %s", ch, want)
+			}
+		case <-ctx.Done():
+			t.Fatalf("no %s event", want)
+		}
+	}
+	var memories []chat.MemoryEntry
+	must("chat.memory.entries.list", chat.MemoryListRequest{Scope: scope}, &memories)
+	if len(memories) != 1 || memories[0].Text != "Likes tulips." {
+		t.Fatalf("memory: %+v", memories)
+	}
+	must("chat.messages.search", chat.MessageSearchRequest{Query: "tulips"}, &hits)
+	if len(hits) != 1 || hits[0].MessageID != sent.ID || hits[0].Snippet != "Order the tulips" {
+		t.Fatalf("hits: %+v", hits)
+	}
+	var window chat.MessageWindow
+	must("chat.messages.around", around, &window)
+	if len(window.Messages) == 0 || window.Messages[0].ID != sent.ID {
+		t.Fatalf("around: %+v", window)
+	}
+
+	must("chat.bots.archive", ref, nil)
+	for range chat.MaxBots {
+		must("chat.bots.save", chat.BotInput{Name: "Another"}, nil)
+	}
+	code("chat.bots.restore", ref, ipc.CodeBadRequest)
 }

@@ -78,8 +78,9 @@ func normalizeConfig(c BotConfig) BotConfig {
 	return c
 }
 
-func (s *store) listBots(ctx context.Context) ([]Bot, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+botCols+` FROM bots WHERE archived_at IS NULL`)
+// queryBots returns the bots that the rest of the query selects, with their previews.
+func (s *store) queryBots(ctx context.Context, where string) ([]Bot, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+botCols+` FROM bots WHERE `+where)
 	if err != nil {
 		return nil, err
 	}
@@ -104,6 +105,18 @@ func (s *store) listBots(ctx context.Context) ([]Bot, error) {
 		if p, ok := prev[bots[i].ID]; ok {
 			bots[i].LastMessage = &p
 		}
+	}
+	return bots, nil
+}
+
+func (s *store) archivedBots(ctx context.Context) ([]Bot, error) {
+	return s.queryBots(ctx, `archived_at IS NOT NULL ORDER BY archived_at DESC, name, id`)
+}
+
+func (s *store) listBots(ctx context.Context) ([]Bot, error) {
+	bots, err := s.queryBots(ctx, `archived_at IS NULL`)
+	if err != nil {
+		return nil, err
 	}
 	slices.SortStableFunc(bots, func(a, b Bot) int {
 		ta, tb := a.UpdatedAt, b.UpdatedAt
@@ -429,6 +442,29 @@ func (s *store) archiveBot(ctx context.Context, id string) error {
 	return nil
 }
 
+func (s *store) restoreBot(ctx context.Context, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `UPDATE bots SET archived_at=NULL WHERE id=? AND archived_at IS NOT NULL`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return notFoundf("This bot is not archived.")
+	}
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM bots WHERE archived_at IS NULL`).Scan(&n); err != nil {
+		return err
+	}
+	if n > MaxBots {
+		return invalidf("You can have at most %d bots. Archive one to bring this one back.", MaxBots)
+	}
+	return tx.Commit()
+}
+
 // ---- messages ----
 
 const msgCols = `id, bot_id, seq, role, author, parts, status, usage, error, model, created_at, finished_at, call_id`
@@ -456,6 +492,20 @@ func scanMessage(r scanner) (Message, error) {
 		}
 	}
 	return m, nil
+}
+
+// scanMessages reads and closes rows.
+func scanMessages(rows *sql.Rows) ([]Message, error) {
+	defer rows.Close()
+	out := []Message{}
+	for rows.Next() {
+		m, err := scanMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
 }
 
 // textProjection is the plain text indexed by FTS: text and report parts.
@@ -623,27 +673,23 @@ func (s *store) resetMessage(ctx context.Context, id string) error {
 	return err
 }
 
-func (s *store) pageMessages(ctx context.Context, req MessagesRequest) (MessagePage, error) {
-	limit := req.Limit
+// pageLimit applies the default and the maximum number of messages in a page.
+func pageLimit(limit int) int {
 	if limit <= 0 {
 		limit = 50
 	}
-	limit = min(limit, 200)
+	return min(limit, 200)
+}
+
+func (s *store) pageMessages(ctx context.Context, req MessagesRequest) (MessagePage, error) {
+	limit := pageLimit(req.Limit)
 	rows, err := s.db.QueryContext(ctx, `SELECT `+msgCols+` FROM messages WHERE bot_id=? AND call_id='' AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?`,
 		req.BotID, req.BeforeSeq, req.BeforeSeq, limit+1)
 	if err != nil {
 		return MessagePage{}, err
 	}
-	defer rows.Close()
-	msgs := make([]Message, 0, min(limit+1, 64))
-	for rows.Next() {
-		m, err := scanMessage(rows)
-		if err != nil {
-			return MessagePage{}, err
-		}
-		msgs = append(msgs, m)
-	}
-	if err := rows.Err(); err != nil {
+	msgs, err := scanMessages(rows)
+	if err != nil {
 		return MessagePage{}, err
 	}
 	page := MessagePage{HasMore: len(msgs) > limit}
@@ -655,6 +701,38 @@ func (s *store) pageMessages(ctx context.Context, req MessagesRequest) (MessageP
 	return page, nil
 }
 
+// messagesAround returns the message with as many older as newer ones (one more older in an even page).
+func (s *store) messagesAround(ctx context.Context, req MessagesAroundRequest) (MessageWindow, error) {
+	var seq int64
+	err := s.db.QueryRowContext(ctx, `SELECT seq FROM messages WHERE id=? AND bot_id=? AND call_id=''`, req.MessageID, req.BotID).Scan(&seq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return MessageWindow{}, notFoundf("Message not found.")
+	}
+	if err != nil {
+		return MessageWindow{}, err
+	}
+	limit := pageLimit(req.Limit)
+	upto := limit/2 + 1
+	page, err := s.pageMessages(ctx, MessagesRequest{BotID: req.BotID, BeforeSeq: seq + 1, Limit: upto})
+	if err != nil {
+		return MessageWindow{}, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+msgCols+` FROM messages WHERE bot_id=? AND call_id='' AND seq>? ORDER BY seq LIMIT ?`,
+		req.BotID, seq, limit-upto+1)
+	if err != nil {
+		return MessageWindow{}, err
+	}
+	newer, err := scanMessages(rows)
+	if err != nil {
+		return MessageWindow{}, err
+	}
+	hasNewer := len(newer) > limit-upto
+	if hasNewer {
+		newer = newer[:limit-upto]
+	}
+	return MessageWindow{Messages: append(page.Messages, newer...), HasMore: page.HasMore, HasNewer: hasNewer}, nil
+}
+
 // callMessages returns the spoken turns of one call in order (at most maxCallMessages). Daemon cues (user messages
 // with author cueAuthor) are instructions to the bot, not part of the conversation, so they are left out.
 func (s *store) callMessages(ctx context.Context, callID string) ([]Message, error) {
@@ -663,16 +741,7 @@ func (s *store) callMessages(ctx context.Context, callID string) ([]Message, err
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []Message{}
-	for rows.Next() {
-		m, err := scanMessage(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
+	return scanMessages(rows)
 }
 
 // clearConversation deletes messages, the summary and the bot's sent attachments (except files kept

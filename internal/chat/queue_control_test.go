@@ -110,3 +110,54 @@ func TestCancelStopsAPausedQueue(t *testing.T) {
 		}
 	}
 }
+
+func TestBotReportsItsPausedQueue(t *testing.T) {
+	bp := &blockingProvider{started: make(chan struct{}, 4), release: make(chan struct{}), text: "reply"}
+	e := newEnv(t, nil)
+	e.llm.prov = bp
+	b := e.bot("Pause")
+	e.bot("Other")
+	ctx := context.Background()
+	check := func(when string, want bool) {
+		t.Helper()
+		got, err := e.m.Bot(ctx, b.ID)
+		if err != nil || got.Paused != want {
+			t.Fatalf("%s: paused %v %v, want %v", when, got.Paused, err, want)
+		}
+		list, err := e.m.Bots(ctx)
+		if err != nil || len(list) != 2 {
+			t.Fatalf("%s: %+v %v", when, list, err)
+		}
+		for _, l := range list {
+			if l.Paused != (want && l.ID == b.ID) {
+				t.Fatalf("%s: the list says %s is paused: %v", when, l.Name, l.Paused)
+			}
+		}
+	}
+
+	if err := e.m.PauseQueue(ctx, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	check("pausing an idle bot holds nothing", false)
+	e.send(b.ID, "one")
+	<-bp.started
+	e.send(b.ID, "two")
+	check("working", false)
+	if err := e.m.PauseQueue(ctx, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	check("paused while it works", true)
+	close(bp.release)
+	e.until("the first reply to finish", func() bool { return e.lastReply(b.ID).Status == StatusComplete })
+	check("paused with a message waiting", true)
+	saved, err := e.m.SaveBot(ctx, BotInput{ID: b.ID, Name: "Renamed"})
+	if err != nil || !saved.Paused {
+		t.Fatalf("saving must report the pause: %+v %v", saved, err)
+	}
+	if err := e.m.ResumeQueue(ctx, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	check("resumed", false)
+	e.idle(b.ID)
+	check("idle", false)
+}

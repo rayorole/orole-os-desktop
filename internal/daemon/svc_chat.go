@@ -74,6 +74,17 @@ func (d *Daemon) registerChat() {
 		}
 		return none{}, chatError(err)
 	})
+	handle(d, "chat.bots.archived", func(ctx context.Context, _ none) ([]chat.Bot, error) {
+		out, err := m.ArchivedBots(ctx)
+		return out, chatError(err)
+	})
+	handle(d, "chat.bots.restore", func(ctx context.Context, p chat.BotRef) (chat.Bot, error) {
+		out, err := m.RestoreBot(ctx, p.ID)
+		if err == nil {
+			d.audit("chat.bot.restore", p.ID, "allowed", "Bot restored")
+		}
+		return out, chatError(err)
+	})
 	handle(d, "chat.bots.export", func(ctx context.Context, p chat.BotRef) (chat.BotExport, error) {
 		out, err := m.ExportBot(ctx, p.ID)
 		return out, chatError(err)
@@ -87,6 +98,14 @@ func (d *Daemon) registerChat() {
 	})
 	handle(d, "chat.messages.list", func(ctx context.Context, p chat.MessagesRequest) (chat.MessagePage, error) {
 		out, err := m.Messages(ctx, p)
+		return out, chatError(err)
+	})
+	handle(d, "chat.messages.search", func(ctx context.Context, p chat.MessageSearchRequest) ([]chat.MessageHit, error) {
+		out, err := m.SearchMessages(ctx, p)
+		return out, chatError(err)
+	})
+	handle(d, "chat.messages.around", func(ctx context.Context, p chat.MessagesAroundRequest) (chat.MessageWindow, error) {
+		out, err := m.MessagesAround(ctx, p)
 		return out, chatError(err)
 	})
 	handle(d, "chat.send", func(ctx context.Context, p chat.SendRequest) (chat.Message, error) {

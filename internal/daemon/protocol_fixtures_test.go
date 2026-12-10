@@ -271,6 +271,8 @@ func fixtureTypes() []any {
 		chat.BotExport{Version: 1, Bot: fixtureBotInput()},
 		fixtureMessage(),
 		chat.MessagePage{Messages: []chat.Message{fixtureMessage()}, HasMore: true},
+		chat.MessageWindow{Messages: []chat.Message{fixtureMessage()}, HasMore: true, HasNewer: true},
+		chat.MessageHit{BotID: "bot-1", MessageID: "msg-1", Seq: 7, Role: "assistant", Author: "bot:bot-2", At: fixtureMs, Snippet: "…the plan for Monday…"},
 		fixtureMessageDelta(),
 		fixtureRunState(),
 		fixtureBotChange(),
@@ -371,7 +373,7 @@ func fixtureBot() chat.Bot {
 	in := fixtureBotInput()
 	return chat.Bot{ID: in.ID, Name: in.Name, Avatar: in.Avatar, Color: in.Color, Description: in.Description, Instructions: in.Instructions,
 		Provider: in.Provider, Model: in.Model, Reasoning: in.Reasoning, Config: in.Config, CreatedAt: fixtureMs, UpdatedAt: fixtureMs + 1000,
-		Running: true, LastMessage: &chat.MessagePreview{Role: "assistant", Text: "Which day suits you?", At: fixtureMs + 2000, Awaiting: true}}
+		Running: true, Paused: true, LastMessage: &chat.MessagePreview{Role: "assistant", Text: "Which day suits you?", At: fixtureMs + 2000, Awaiting: true}}
 }
 
 // fixtureParts has one part per type; hiddenText is a text part that a client must not show.
@@ -707,7 +709,7 @@ func fixtureEvents() map[string]any {
 		"chat.message":       fixtureMessage(),
 		"chat.message.delta": fixtureMessageDelta(),
 		"chat.run":           fixtureRunState(),
-		"chat.bot":           fixtureBotChange(),
+		"chat.bot":           chat.BotChange{ID: "bot-1", Action: "restored"},
 		"chat.memory":        fixtureMemoryChange(),
 		"chat.call.message":  callMessage,
 		"chat.call.delta":    callDelta,
@@ -749,14 +751,18 @@ func fixtureParams(t *testing.T) map[string]any {
 			Limit     int      `json:"limit"`
 		}{"main", []string{"files:local"}, 20},
 
-		"chat.bots.list":     none{},
-		"chat.bots.get":      bot,
-		"chat.bots.save":     fixtureBotInput(),
-		"chat.bots.archive":  bot,
-		"chat.bots.export":   bot,
-		"chat.bots.import":   chat.BotExport{Version: 1, Bot: fixtureBotInput()},
-		"chat.bots.pin":      chat.PinRequest{ID: "bot-1", Pinned: true},
-		"chat.messages.list": chat.MessagesRequest{BotID: "bot-1", BeforeSeq: 7, Limit: 50},
+		"chat.bots.list":       none{},
+		"chat.bots.get":        bot,
+		"chat.bots.save":       fixtureBotInput(),
+		"chat.bots.archive":    bot,
+		"chat.bots.archived":   none{},
+		"chat.bots.restore":    bot,
+		"chat.bots.export":     bot,
+		"chat.bots.import":     chat.BotExport{Version: 1, Bot: fixtureBotInput()},
+		"chat.bots.pin":        chat.PinRequest{ID: "bot-1", Pinned: true},
+		"chat.messages.list":   chat.MessagesRequest{BotID: "bot-1", BeforeSeq: 7, Limit: 50},
+		"chat.messages.search": chat.MessageSearchRequest{Query: "plan monday", BotID: "bot-1", Limit: 20},
+		"chat.messages.around": chat.MessagesAroundRequest{BotID: "bot-1", MessageID: "msg-1", Limit: 50},
 		"chat.send": chat.SendRequest{BotID: "bot-1", Text: "Plan my week", AttachmentIDs: []string{"att-1"}, Mode: chat.ModeResearch,
 			Mentions: []string{"bot-2"}, Skills: []string{"weekly-report"}, Integrations: []string{"mcp-1"}, ClientNonce: "nonce-1"},
 		"chat.cancel":       bot,

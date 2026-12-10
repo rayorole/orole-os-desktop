@@ -8,6 +8,9 @@ notes. See `docs/development/updates.md`.
 
 ## Unreleased
 
+### Added
+- The daemon can bring an archived bot back with its settings, conversation and memory, search the messages of all bots, open a conversation around one message, and say whether a bot's queue is paused. The new Companion app uses this; nothing changes in the Orole OS window.
+
 ## 0.4.4-dev - 2026-10-19
 
 ### Added

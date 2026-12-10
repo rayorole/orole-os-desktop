@@ -340,6 +340,17 @@ is plain Unicode text; no LaTeX renderer is bundled.
 Ctrl/Cmd+F in an open conversation opens the assistant-ui conversation search over the loaded messages (visible text
 parts only); Enter / Shift+Enter step through matches and scroll to the message, Escape closes.
 
+## Search and archived bots (for Companion)
+- `chat.messages.search` searches the conversations of all active bots, or of one, through `messages_fts`
+  (`internal/chat/search.go`). A message matches when it has every word of the query; the last word may be unfinished.
+  Only letters and digits of the query are used, each word quoted, so it can never act as FTS5 syntax. Archived bots, hidden
+  parts and phone-call threads are left out. Order: best match, then newest.
+- `chat.messages.around` returns the page with one message in the middle, to open a conversation at a hit.
+- `chat.bots.archived` lists archived bots and `chat.bots.restore` brings one back with its settings, conversation and
+  memory, unless there are already 100 active bots. The bot's own computer was deleted on archive and starts new.
+- `Bot.paused` says whether the queue is on hold, so a client that just connected knows without a `chat.run` event.
+  `Bot.running` stays true while a paused queue holds waiting messages.
+
 ## Attachments
 Chunked upload (1 MiB chunks, 20 MiB per file, 10 per message), type sniffed from content, stored
 content-addressed at `<DataDir>/chat/attachments/<sha256>`; staged uploads expire after 24 h.
