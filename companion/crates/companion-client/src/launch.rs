@@ -15,9 +15,8 @@ use std::{
 use windows_sys::Win32::{
     Foundation::WAIT_TIMEOUT,
     System::Threading::{
-        CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
-        DETACHED_PROCESS, OpenProcess, PROCESS_INFORMATION, PROCESS_SYNCHRONIZE, STARTUPINFOW,
-        WaitForSingleObject,
+        CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, OpenProcess,
+        PROCESS_INFORMATION, PROCESS_SYNCHRONIZE, STARTUPINFOW, WaitForSingleObject,
     },
 };
 
@@ -34,8 +33,8 @@ impl Process {
         let mut command = wide(&command);
         let exe = wide(exe.as_os_str());
         let environment = environment(data_dir);
-        let flags =
-            DETACHED_PROCESS | CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT;
+        // Not DETACHED_PROCESS: without a console to share, each program the daemon runs opens a window.
+        let flags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT;
         let startup = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, ..Default::default() };
         let mut started = PROCESS_INFORMATION::default();
         // SAFETY: all texts end with a zero and outlive the call; both new handles get one owner.
@@ -104,17 +103,43 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
+    use windows_sys::{
+        Win32::{
+            Foundation::{HANDLE_FLAG_INHERIT, HWND, LPARAM, SetHandleInformation},
+            UI::WindowsAndMessaging::{EnumWindows, GetWindowTextW, IsWindowVisible},
+        },
+        core::BOOL,
+    };
 
     use super::*;
 
+    /// A console window has the command line of its program in its title.
+    fn shows_window(title_part: &str) -> bool {
+        unsafe extern "system" fn add(window: HWND, titles: LPARAM) -> BOOL {
+            let mut title = [0_u16; 512];
+            // SAFETY: `titles` is the list below, and the length of `title` is passed along.
+            unsafe {
+                if IsWindowVisible(window) != 0 {
+                    let len = GetWindowTextW(window, title.as_mut_ptr(), title.len() as i32);
+                    (*(titles as *mut Vec<String>)).push(String::from_utf16_lossy(&title[..len as usize]));
+                }
+            }
+            1
+        }
+        let mut titles = Vec::<String>::new();
+        // SAFETY: the list outlives the call.
+        unsafe { EnumWindows(Some(add), &raw mut titles as LPARAM) };
+        titles.iter().any(|title| title.contains(title_part))
+    }
+
     #[test]
-    fn started_process_gets_its_folder_but_no_handles() {
+    fn started_process_gets_its_folder_but_no_handles_or_windows() {
         let dir = env::temp_dir().join(format!("companion launch é {}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let script = dir.join("service.cmd");
-        let lines = "@cd /d \"%OROLE_HOME%\"\r\n@echo 1 >started\r\n@ping -n 4 127.0.0.1 >nul\r\n";
-        fs::write(&script, lines).unwrap();
+        let lines = "@cd /d \"%OROLE_HOME%\"\r\n@echo 1 >started\r\n@ping -n 4 -w {MARK} 127.0.0.1 >nul\r\n";
+        let mark = format!("-w {}", 100_000 + std::process::id());
+        fs::write(&script, lines.replace("-w {MARK}", &mark)).unwrap();
 
         // Only one handle at a time can have this file open.
         let open_alone = || {
@@ -138,6 +163,7 @@ mod tests {
 
         while process.is_running() {
             assert!(began.elapsed() < Duration::from_secs(20));
+            assert!(!shows_window(&mark), "a program started by the service opened a window");
             sleep(Duration::from_millis(50));
         }
         fs::remove_dir_all(&dir).unwrap();
