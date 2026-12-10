@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use gpui_kit::{
-    AnyView, App, AppContext, Context, IntoElement, ParentElement, Render, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    AnyView, App, AppContext, Context, Empty, IntoElement, ParentElement, Render, SharedString,
+    StatefulInteractiveElement, Styled, TextLayout, Window, div, px,
 };
 
 use super::{motion, theme};
@@ -38,5 +38,17 @@ impl Render for Hint {
 pub fn tooltip<E: StatefulInteractiveElement>(element: E, text: impl Into<SharedString>) -> E {
     let text = text.into();
     let build = move |_: &mut Window, cx: &mut App| -> AnyView { cx.new(|_| Hint(text.clone())).into() };
+    element.tooltip(build).tooltip_show_delay(DELAY)
+}
+
+/// Shows `full` only when `drawn`, the same text on the screen, was cut.
+pub(super) fn tooltip_if_cut<E: StatefulInteractiveElement>(
+    element: E,
+    full: SharedString,
+    drawn: TextLayout,
+) -> E {
+    let build = move |_: &mut Window, cx: &mut App| -> AnyView {
+        if drawn.text() == full { cx.new(|_| Empty).into() } else { cx.new(|_| Hint(full.clone())).into() }
+    };
     element.tooltip(build).tooltip_show_delay(DELAY)
 }

@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use gpui_kit::{
     App, ElementId, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, RenderOnce, Role,
-    SharedString, StatefulInteractiveElement, Styled, TextRun, Window,
+    SharedString, StatefulInteractiveElement, Styled, TextRun, Toggled, Window,
     base::{A11yDisabledExt, TestSupportExt},
     div, font,
     prelude::FluentBuilder,
@@ -125,6 +125,8 @@ impl RenderOnce for Choice {
                 .test_support()
                 .role(Role::RadioButton)
                 .aria_label(text.clone())
+                // Windows reads the choice from `toggled`, other systems from `selected`.
+                .aria_toggled(if on { Toggled::True } else { Toggled::False })
                 .aria_selected(on)
                 .aria_position_in_set(index + 1)
                 .aria_size_of_set(count)

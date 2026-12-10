@@ -3,7 +3,7 @@
 use gpui_kit::{
     App, AppContext, Context, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, Render,
     RenderOnce, Role, StatefulInteractiveElement, Styled, Transformation, Window, div, percentage, point, px,
-    size, svg,
+    svg,
 };
 
 use super::{motion, theme};
@@ -36,7 +36,14 @@ impl State {
     }
 }
 
-const DOT: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><circle cx="4" cy="4" r="4" fill="#000"/></svg>"##;
+/// A circle that fills this share of its box.
+fn dot_of(share: f32) -> String {
+    let r = 4. * share;
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><circle cx="4" cy="4" r="{r}"/></svg>"##
+    )
+}
+
 const HALF: &str = concat!(
     r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.6" "##,
     r##"stroke-linecap="round"><path d="M3.48 3.48A6.4 6.4 0 0112.52 12.52"/></svg>"##,
@@ -49,6 +56,9 @@ const RING: &str = concat!(
     r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.6">"##,
     r##"<circle cx="8" cy="8" r="6.4"/></svg>"##,
 );
+
+/// The sizes of the dot while it breathes.
+const STEPS: f32 = 24.;
 
 /// In 16 px. Only this mark is drawn again while it moves.
 #[derive(IntoElement)]
@@ -106,7 +116,10 @@ impl Render for Moving {
         let time = if moves { motion::beat(30., window, cx) } else { None };
         let theme = theme(cx);
         // A moving `div` would jump from pixel to pixel; a picture does not.
-        let dot = |size: f32, color| svg().flex_none().size(px(size)).data(DOT.as_bytes()).text_color(color);
+        let circle = |size: f32, share, color| {
+            svg().flex_none().size(px(size)).data(dot_of(share).as_bytes()).text_color(color)
+        };
+        let dot = |size, color| circle(size, 1., color);
         let mark = div()
             .id("mark")
             .role(Role::Image)
@@ -119,9 +132,10 @@ impl Render for Moving {
         match self.state {
             State::Thinking => {
                 let small = time.map_or(0., |time| breath(round(time, 1.6)));
-                let scale = 1. - 0.5 * small;
-                let shape = Transformation::scale(size(scale, scale)).with_alpha(1. - 0.4 * small);
-                mark.child(dot(8., theme.brand).with_transformation(shape))
+                // A picture made much smaller gets square, so each of a few steps has its own.
+                let share = 1. - 0.5 * (small * STEPS).round() / STEPS;
+                let faded = Transformation::alpha(1. - 0.4 * small);
+                mark.child(circle(8., share, theme.brand).with_transformation(faded))
             }
             State::Running => {
                 let edge = px(if self.small { 1.5 } else { 0. });

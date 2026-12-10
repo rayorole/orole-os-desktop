@@ -116,7 +116,11 @@ fn a_menu_works_with_the_keyboard(cx: &mut TestAppContext) {
     });
     press(cx, "tab");
     press(cx, "enter");
-    assert_eq!(cx.update(|window, _| window.find_all_by_role(Role::MenuItemRadio).len()), 3);
+    cx.update(|window, _| {
+        let items = window.find_all_by_role(Role::MenuItemRadio);
+        let checked: Vec<_> = items.iter().map(|item| item.checked()).collect();
+        assert_eq!(checked, [Some(true), Some(false), Some(false)], "a screen reader hears the choice");
+    });
     press(cx, "down");
     press(cx, "down");
     press(cx, "enter");
@@ -140,10 +144,18 @@ fn a_menu_closes_with_its_button_and_beside_it(cx: &mut TestAppContext) {
         let log = log.clone();
         div().child(Menu::new("menu", Button::chip("open", "Fruit"), move |_, _| fruit(&log)))
     });
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
     click(cx, "Fruit");
     assert!(there(cx, "Cherry"));
-    click(cx, "Fruit");
-    assert!(!there(cx, "Cherry"), "the second click closes it");
+    let button = cx.update(|window, _| window.find("open").bounds().center());
+    cx.simulate_mouse_down(button, gpui_kit::MouseButton::Left, Default::default());
+    cx.run_until_parked();
+    cx.update(|window, cx| window.render_frame(cx));
+    cx.simulate_mouse_up(button, gpui_kit::MouseButton::Left, Default::default());
+    cx.run_until_parked();
+    cx.update(|window, cx| window.render_frame(cx));
+    assert!(!there(cx, "Cherry"), "the second click closes it, also a slow one");
     click(cx, "Fruit");
     click(cx, "Banana");
     assert!(take(&log).is_empty() && there(cx, "Cherry"), "what is off does nothing");
@@ -173,6 +185,120 @@ fn a_menu_opens_inside_the_window(cx: &mut TestAppContext) {
     });
 }
 
+type Names = Rc<RefCell<Vec<&'static str>>>;
+
+/// An open menu whose names can change.
+fn changing(cx: &mut TestAppContext) -> (Log, Names, &mut VisualTestContext) {
+    let names = Rc::new(RefCell::new(vec!["Ada", "Bo", "Cy", "Di"]));
+    let shown = names.clone();
+    let (log, cx) = show(cx, move |log, _, _| {
+        let (log, shown) = (log.clone(), shown.clone());
+        Menu::new("menu", Button::chip("open", "Bots"), move |_, _| {
+            let item = |name: &&'static str| {
+                let (name, log) = (*name, log.clone());
+                MenuItem::new(name, move |_, _| note(&log, name))
+            };
+            shown.borrow().iter().map(item).collect()
+        })
+    });
+    press(cx, "tab");
+    press(cx, "enter");
+    (log, names, cx)
+}
+
+#[gpui_kit::test]
+fn a_menu_that_gets_shorter_has_no_place_past_its_end(cx: &mut TestAppContext) {
+    let (log, names, cx) = changing(cx);
+    press(cx, "end");
+    names.borrow_mut().truncate(2);
+    cx.update(|window, _| window.refresh());
+    press(cx, "enter");
+    assert!(take(&log).is_empty() && there(cx, "Ada"), "what was marked is gone, so nothing is chosen");
+    press(cx, "down");
+    press(cx, "enter");
+    assert_eq!(take(&log), ["Ada"], "the keys start again at the top");
+}
+
+#[gpui_kit::test]
+fn the_marked_item_stays_marked_when_the_order_changes(cx: &mut TestAppContext) {
+    let (log, names, cx) = changing(cx);
+    press(cx, "down");
+    names.borrow_mut().rotate_right(1);
+    cx.update(|window, _| window.refresh());
+    press(cx, "enter");
+    assert_eq!(take(&log), ["Ada"]);
+}
+
+#[gpui_kit::test]
+fn a_question_closes_an_open_menu(cx: &mut TestAppContext) {
+    let (log, cx) = show(cx, |log, _, _| {
+        let log = log.clone();
+        div().child(Menu::new("menu", Button::chip("open", "Fruit"), move |_, _| fruit(&log)))
+    });
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    click(cx, "Fruit");
+    let asking = log.clone();
+    cx.update(|window, cx| ask(&asking, window, cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.render_frame(cx));
+    assert!(!there(cx, "Cherry") && focused(cx, "Cancel"));
+    let text =
+        cx.update(|window, _| window.find("dialog").bounds().origin) + gpui_kit::point(px(30.), px(50.));
+    cx.simulate_click(text, Default::default());
+    press(cx, "escape");
+    assert!(!there(cx, "Cancel"), "the focus stayed inside the question");
+    cx.update(|window, cx| window.render_frame(cx));
+    assert!(focused(cx, "Fruit"), "and goes back to the menu's button");
+}
+
+#[gpui_kit::test]
+fn a_menu_closes_when_another_window_comes_in_front(cx: &mut TestAppContext) {
+    let (log, cx) = show(cx, |log, _, _| {
+        let log = log.clone();
+        div().child(Menu::new("menu", Button::chip("open", "Fruit"), move |_, _| fruit(&log)))
+    });
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    click(cx, "Fruit");
+    assert!(there(cx, "Cherry"));
+    cx.deactivate_window();
+    cx.run_until_parked();
+    cx.update(|window, cx| window.render_frame(cx));
+    assert!(!there(cx, "Cherry") && focused(cx, "Fruit"));
+    assert!(take(&log).is_empty());
+}
+
+#[gpui_kit::test]
+fn a_long_name_in_a_chip_leaves_room_for_the_rest(cx: &mut TestAppContext) {
+    let (_, cx) = show(cx, |log, _, _| {
+        let (bots, access) = (log.clone(), log.clone());
+        let line = |width: f32, id: &'static str| {
+            let (bots, access) = (bots.clone(), access.clone());
+            div()
+                .id(id)
+                .flex()
+                .w(px(width))
+                .child(Menu::new("bots", Button::chip("long", "name ".repeat(40)), move |_, _| fruit(&bots)))
+                .child(Menu::new("access", Button::chip("short", "Ask first"), move |_, _| fruit(&access)))
+                .child(Button::round("send", ui::Icon::Send, "Send"))
+        };
+        div().child(line(640., "wide")).child(line(300., "narrow"))
+    });
+    cx.update(|window, _| {
+        for (line, room) in [("wide", px(640.)), ("narrow", px(300.))] {
+            let line = window.within(line);
+            let (long, short, send) =
+                (line.find("long").bounds(), line.find("short").bounds(), line.find("send").bounds());
+            assert!(long.size.width <= px(240.), "{long:?}");
+            assert!(long.right() <= short.left() && short.right() <= send.left(), "{long:?} {short:?}");
+            assert!(send.right() <= room && send.size.width == px(32.), "{send:?}");
+        }
+        let short = window.find_all_by_label("Ask first");
+        assert_eq!(short[0].bounds().size, short[1].bounds().size, "a short name is not cut for a long one");
+    });
+}
+
 #[gpui_kit::test]
 fn a_choice_is_one_stop_and_moves_with_the_arrows(cx: &mut TestAppContext) {
     let (log, cx) = show(cx, |log, _, _| {
@@ -188,7 +314,12 @@ fn a_choice_is_one_stop_and_moves_with_the_arrows(cx: &mut TestAppContext) {
     click(cx, "Light");
     click(cx, "Dark");
     assert_eq!(take(&log), ["1", "0", "0", "2", "1"], "a click on what is chosen changes nothing");
-    cx.update(|window, _| assert_eq!(window.find_by_label("Dark").selected(), Some(true)));
+    cx.update(|window, _| {
+        // On Windows a screen reader is told `checked`; `selected` is for other systems.
+        let state = |name| (window.find_by_label(name).checked(), window.find_by_label(name).selected());
+        assert_eq!(state("Dark"), (Some(true), Some(true)));
+        assert_eq!(state("Light"), (Some(false), Some(false)));
+    });
     press(cx, "tab");
     assert!(focused(cx, "After"));
 }
@@ -347,7 +478,7 @@ fn enter_sends_and_shift_enter_does_not(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_round_button_stops_while_there_is_no_text(cx: &mut TestAppContext) {
+fn stop_is_there_while_it_runs_and_send_joins_it_with_text(cx: &mut TestAppContext) {
     let (log, draft, cx) = message_box(cx);
     draft.update(cx, |draft, cx| draft.set_running(true, cx));
     cx.update(|window, cx| window.render_frame(cx));
@@ -359,7 +490,36 @@ fn the_round_button_stops_while_there_is_no_text(cx: &mut TestAppContext) {
         window.render_frame(cx);
     });
     click(cx, "Send");
-    assert_eq!(take(&log), ["And this"]);
+    click(cx, "Stop");
+    assert_eq!(take(&log), ["And this", "(stop)"], "with text there are both");
+    cx.update(|window, _| {
+        let (stop, send) = (window.find_by_label("Stop").bounds(), window.find_by_label("Send").bounds());
+        assert!(stop.right() <= send.left());
+    });
+    draft.update(cx, |draft, cx| draft.set_running(false, cx));
+    cx.update(|window, cx| window.render_frame(cx));
+    assert!(there(cx, "Send") && !there(cx, "Stop"));
+}
+
+#[gpui_kit::test]
+fn long_names_under_the_text_leave_room_for_send(cx: &mut TestAppContext) {
+    let draft: Rc<RefCell<Option<Entity<Draft>>>> = Rc::default();
+    let drawn = draft.clone();
+    let (_, cx) = show(cx, move |_, _, _| {
+        let chip = |id, name: &str| Button::chip(id, name.repeat(10));
+        div().w(px(460.)).children(drawn.borrow().as_ref().map(|draft| {
+            let menu = Menu::new("menu", chip("project", "project "), |_, _| vec![]);
+            let access = Button::chip("access", "Ask first");
+            MessageBox::new(draft).large().left(menu).left(access).right(chip("model", "model "))
+        }))
+    });
+    *draft.borrow_mut() = Some(cx.update(|window, cx| cx.new(|cx| Draft::new("Message", window, cx))));
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        let at = ["project", "access", "model", "send"].map(|id| window.find(id).bounds());
+        assert!(at.windows(2).all(|two| two[0].right() <= two[1].left()), "{at:?}");
+        assert!(at[3].right() <= px(452.) && at[3].size.width == px(32.), "{at:?}");
+    });
 }
 
 #[gpui_kit::test]

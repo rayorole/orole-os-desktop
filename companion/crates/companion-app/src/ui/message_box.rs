@@ -82,7 +82,7 @@ impl Draft {
         cx.notify();
     }
 
-    /// The bot or task is busy. Without text, the round button then stops it.
+    /// The bot or task is busy. Stop is then the round button, and a smaller one beside Send while there is text.
     pub fn set_running(&mut self, running: bool, cx: &mut Context<Self>) {
         self.running = running;
         cx.notify();
@@ -140,15 +140,18 @@ impl RenderOnce for MessageBox {
         let typing = draft.focus_handle(cx).is_focused(window);
         let can_send = draft.can_send(cx);
         let empty = draft.text.read(cx).value().trim().is_empty();
-        let target = self.draft.clone();
-        let round = if draft.running && empty {
-            Button::round("stop", Icon::Stop, "Stop")
-                .on_click(move |_, _, cx| target.update(cx, |_, cx| cx.emit(DraftEvent::Stop)))
-        } else {
+        let (sender, stopper) = (self.draft.clone(), self.draft.clone());
+        let send = (!draft.running || !empty).then(|| {
             Button::round("send", Icon::Send, "Send")
                 .disabled(!can_send)
-                .on_click(move |_, _, cx| target.update(cx, Draft::send))
-        };
+                .on_click(move |_, _, cx| sender.update(cx, Draft::send))
+        });
+        let stop = draft.running.then(|| {
+            let button = if empty { Button::round } else { Button::icon };
+            button("stop", Icon::Stop, "Stop")
+                .on_click(move |_, _, cx| stopper.update(cx, |_, cx| cx.emit(DraftEvent::Stop)))
+                .into_any_element()
+        });
         let (size, line) = if self.large { (17., 25.) } else { (14., 20.) };
         // The kit adds 8 px at the sides and 2 px above and below.
         let text =
@@ -156,7 +159,7 @@ impl RenderOnce for MessageBox {
         let theme = theme(cx);
         let frame = div().id(("message-box", self.draft.entity_id())).relative().w_full().flex();
         let frame = frame.rounded(theme.radius_box).border_1();
-        let slot = |control: AnyElement| div().flex_none().h(px(32.)).flex().items_center().child(control);
+        let right = self.right.into_iter().chain(stop);
         if self.large {
             let light = BoxShadow {
                 color: white().opacity(if theme.dark { 0.12 } else { 0.34 }),
@@ -179,12 +182,14 @@ impl RenderOnce for MessageBox {
                         .pt(px(4.))
                         .px(px(8.))
                         .pb(px(8.))
-                        .children(self.left.into_iter().map(slot))
+                        // Not in a box of their own, so that a long chip can give way.
+                        .children(self.left)
                         .child(div().flex_1())
-                        .children(self.right.into_iter().map(slot))
-                        .child(round),
+                        .children(right)
+                        .children(send),
                 );
         }
+        let slot = |control: AnyElement| div().flex_none().h(px(32.)).flex().items_center().child(control);
         frame
             .items_end()
             .gap(px(4.))
@@ -193,8 +198,8 @@ impl RenderOnce for MessageBox {
             .bg(theme.card)
             .children(self.left.into_iter().map(slot))
             .child(div().flex_1().min_w_0().py(px(4.)).child(text))
-            .children(self.right.into_iter().map(slot))
-            .child(round)
+            .children(right.map(slot))
+            .children(send)
     }
 }
 

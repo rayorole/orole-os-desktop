@@ -5,7 +5,7 @@ use std::{cell::Cell, rc::Rc};
 use gpui_kit::{
     Anchor, AnyElement, App, Bounds, ElementId, Entity, FocusHandle, FontWeight, InteractiveElement,
     IntoElement, KeyDownEvent, ParentElement, Pixels, RenderOnce, Role, ScrollHandle, SharedString,
-    StatefulInteractiveElement, Styled, Window, anchored,
+    StatefulInteractiveElement, Styled, Subscription, Toggled, Window, anchored,
     base::{A11yDisabledExt, TestSupportExt},
     canvas, deferred, div, point,
     prelude::FluentBuilder,
@@ -89,13 +89,14 @@ impl Menu {
 
 struct Open {
     open: bool,
-    /// The item the arrow keys or the pointer are at.
-    at: Option<usize>,
+    /// The item the arrow keys or the pointer are at: its place and its name, as the list can change meanwhile.
+    at: Option<(usize, SharedString)>,
     button: FocusHandle,
     list: FocusHandle,
     scroll: ScrollHandle,
     /// Where the button was drawn last.
     place: Rc<Cell<Bounds<Pixels>>>,
+    _blur: Subscription,
 }
 
 fn set(state: &Entity<Open>, open: bool, window: &mut Window, cx: &mut App) {
@@ -106,9 +107,18 @@ fn set(state: &Entity<Open>, open: bool, window: &mut Window, cx: &mut App) {
         state.open = open;
         state.at = None;
         cx.notify();
-        let focus = if open { &state.list } else { &state.button };
-        focus.clone().focus(window, cx);
+        if open {
+            state.list.clone().focus(window, cx);
+        } else if state.list.is_focused(window) {
+            state.button.clone().focus(window, cx);
+        }
     });
+}
+
+/// Where that item is now, if it is still there.
+fn find(names: &[SharedString], at: &(usize, SharedString)) -> Option<usize> {
+    let (index, name) = at;
+    if names.get(*index) == Some(name) { Some(*index) } else { names.iter().position(|other| other == name) }
 }
 
 /// The next item that can be chosen, round the ends.
@@ -122,18 +132,35 @@ fn step(off: &[bool], from: Option<usize>, down: bool) -> Option<usize> {
 
 impl RenderOnce for Menu {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let state = window.use_keyed_state(self.id.clone(), cx, |_, cx| Open {
-            open: false,
-            at: None,
-            button: cx.focus_handle(),
-            list: cx.focus_handle(),
-            scroll: ScrollHandle::new(),
-            place: Rc::default(),
+        let state = window.use_keyed_state(self.id.clone(), cx, |window, cx| {
+            let list = cx.focus_handle();
+            let blur = cx.on_blur(&list, window, |this: &mut Open, window, cx| {
+                // A press on the button is followed by the click that closes it.
+                if !this.button.is_focused(window) {
+                    let this = cx.entity();
+                    window.defer(cx, move |window, cx| set(&this, false, window, cx));
+                }
+            });
+            Open {
+                open: false,
+                at: None,
+                button: cx.focus_handle(),
+                list,
+                scroll: ScrollHandle::new(),
+                place: Rc::default(),
+                _blur: blur,
+            }
         });
-        let (open, button, place) = {
+        let (open, button, list, place) = {
             let state = state.read(cx);
-            (state.open, state.button.clone(), state.place.clone())
+            (state.open, state.button.clone(), state.list.clone(), state.place.clone())
         };
+        // A dialog that closed the menu gives the focus back to a list that is gone.
+        if !open && list.is_focused(window) {
+            let button = button.clone();
+            window.defer(cx, move |window, cx| button.focus(window, cx));
+        }
+        let shrinks = self.button.shrinks();
         let panel = open.then(|| panel(&state, (self.items)(window, cx), self.width, window, cx));
         let button = self.button.track_focus(&button).opens(open).on_click(move |_, window, cx| {
             let open = state.read(cx).open;
@@ -142,7 +169,7 @@ impl RenderOnce for Menu {
         div()
             .id(self.id)
             .relative()
-            .flex_none()
+            .map(|menu| if shrinks { menu.min_w_0() } else { menu.flex_none() })
             .child(canvas(move |bounds, _, _| place.set(bounds), |_, _, _, _| {}).absolute().inset_0())
             .child(button)
             .children(panel)
@@ -157,9 +184,10 @@ fn panel(
     cx: &mut App,
 ) -> AnyElement {
     let Open { at, list, scroll, place, .. } = state.read(cx);
-    let (at, list, scroll, place) = (*at, list.clone(), scroll.clone(), place.get());
+    let names: Vec<SharedString> = items.iter().map(|item| item.name.clone()).collect();
+    let at = at.as_ref().and_then(|at| find(&names, at));
+    let (list, scroll, place) = (list.clone(), scroll.clone(), place.get());
     let off: Vec<bool> = items.iter().map(|item| item.disabled.is_some()).collect();
-    let names: Vec<String> = items.iter().map(|item| item.name.to_lowercase()).collect();
     let selects: Vec<Select> = items.iter().map(|item| item.select.clone()).collect();
     let count = items.len();
 
@@ -188,13 +216,13 @@ fn panel(
                 // A letter goes to the next name that starts with it.
                 letter => (1..=count)
                     .map(|by| (at.unwrap_or(count - 1) + by) % count)
-                    .find(|index| !off[*index] && names[*index].starts_with(letter)),
+                    .find(|index| !off[*index] && names[*index].to_lowercase().starts_with(letter)),
             };
             cx.stop_propagation();
             if let Some(to) = to {
                 scroll.scroll_to_item(to);
                 state.update(cx, |state, cx| {
-                    state.at = Some(to);
+                    state.at = Some((to, names[to].clone()));
                     cx.notify();
                 });
             }
@@ -258,7 +286,7 @@ fn row(
     let theme = theme(cx);
     let (over, choose) = (state.clone(), state.clone());
     let two_lines = item.detail.is_some();
-    let select = item.select;
+    let (select, name) = (item.select, item.name.clone());
     let disabled = item.disabled.is_some();
     div()
         .id(("item", index))
@@ -266,7 +294,10 @@ fn row(
         .role(if item.checked.is_some() { Role::MenuItemRadio } else { Role::MenuItem })
         .aria_label(item.name.clone())
         .when_some(item.detail.clone(), |row, detail| row.aria_description(detail))
-        .when_some(item.checked, |row, checked| row.aria_selected(checked))
+        .when_some(item.checked, |row, checked| {
+            // Windows reads the choice from `toggled`, other systems from `selected`.
+            row.aria_selected(checked).aria_toggled(if checked { Toggled::True } else { Toggled::False })
+        })
         .aria_position_in_set(index + 1)
         .aria_size_of_set(count)
         .when(at == Some(index), |row| row.aria_active_descendant().bg(theme.menu_hover))
@@ -307,7 +338,9 @@ fn row(
             None => row
                 .on_mouse_move(move |_, _, cx| {
                     over.update(cx, |state, cx| {
-                        if state.at.replace(index) != Some(index) {
+                        let here = Some((index, name.clone()));
+                        if state.at != here {
+                            state.at = here;
                             cx.notify();
                         }
                     });

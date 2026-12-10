@@ -32,6 +32,7 @@ struct Controls {
     small: Entity<Draft>,
     long: Entity<Draft>,
     busy: Entity<Draft>,
+    queue: Entity<Draft>,
     large: Entity<Draft>,
     _follow: Vec<Subscription>,
 }
@@ -63,10 +64,13 @@ impl Controls {
             cx,
         );
         let busy = draft("", window, cx);
-        busy.update(cx, |busy, cx| busy.set_running(true, cx));
+        let queue = draft("Also check the tests", window, cx);
+        for draft in [&busy, &queue] {
+            draft.update(cx, |draft, cx| draft.set_running(true, cx));
+        }
         let large = cx.new(|cx| Draft::new("What should get done?", window, cx));
         let mut follow = vec![];
-        for draft in [&small, &long, &busy, &large] {
+        for draft in [&small, &long, &busy, &queue, &large] {
             follow.push(cx.observe(draft, |_, _, cx| cx.notify()));
             follow.push(cx.subscribe_in(draft, window, |_, draft, event, window, cx| match event {
                 DraftEvent::Send(_) => {
@@ -90,6 +94,7 @@ impl Controls {
             small,
             long,
             busy,
+            queue,
             large,
             _follow: follow,
         }
@@ -186,11 +191,17 @@ impl Controls {
                 .child(Button::risk("delete", "Delete bot").disabled(off))
                 .child(Button::icon("attach", Icon::Plus, "Attach").disabled(off))
         };
+        let long = "A bot with a name that is far too long for one chip";
         column().child(buttons(false)).child(buttons(true)).child(
             line()
                 .child(Button::plain("new-task", "New task").with_icon(Icon::Plus))
                 .child(self.access("chip", None, cx))
                 .child(Button::chip("chip-bot", "Chief").lead(BotShape::of("Chief", "", px(14.))).small())
+                .child(Menu::new(
+                    "long",
+                    Button::chip("open", long).lead(BotShape::of(long, "", px(14.))),
+                    |_, _| vec![MenuItem::new("Chief", |_, _| {})],
+                ))
                 .child(Button::round("round", Icon::Send, "Send"))
                 .child(Button::round("round-off", Icon::Send, "Send").disabled(true)),
         )
@@ -237,7 +248,11 @@ impl Controls {
         let shapes = line()
             .gap(px(12.))
             .children([20., 32., 56.].map(|size| Logo(px(size))))
-            .children((0..12).map(|bot| BotShape::of(&format!("bot {bot}"), "", px(22.))));
+            .children((0..7).map(|bot| BotShape::of(&format!("bot {bot}"), "", px(22.))))
+            .children(
+                ["blue", "violet", "pink", "red", "orange", "amber", "green", "teal", "slate"]
+                    .map(|color| BotShape::of(color, color, px(22.))),
+            );
         let icons =
             line().gap(px(13.)).children(Icon::ALL.iter().map(|shape| icon(*shape).text_color(muted)));
         let fields = div()
@@ -276,11 +291,14 @@ impl Controls {
             .child(MessageBox::new(&self.small).left(attach("a1")).right(speak("s1")))
             .child(MessageBox::new(&self.long).left(attach("a2")).right(speak("s2")))
             .child(MessageBox::new(&self.busy).left(attach("a3")).right(speak("s3")))
+            .child(MessageBox::new(&self.queue).left(attach("a5")).right(speak("s5")))
             .child(
                 MessageBox::new(&self.large)
                     .large()
                     .left(attach("a4"))
+                    .left(Button::chip("home-bot", "A project with a name that is far too long for one chip"))
                     .left(self.access("home-access", None, cx))
+                    .right(Button::chip("home-model", "A model with a name that is far too long too"))
                     .right(speak("s4")),
             )
             .child(

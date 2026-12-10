@@ -1,6 +1,7 @@
 use gpui_kit::{
     AnyElement, App, ClickEvent, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, Window,
+    ParentElement, Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, StyledText,
+    Window,
     base::{A11yDisabledExt, TestSupportExt},
     div,
     prelude::FluentBuilder,
@@ -11,7 +12,13 @@ use super::{
     Icon,
     control::{self, DISABLED},
     icon, motion, theme, tooltip,
+    tooltip::tooltip_if_cut,
 };
+
+/// A chip is never wider than this.
+const CHIP: Pixels = px(240.);
+/// So many letters are never cut to make room for other chips.
+const SHORT: usize = 20;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -77,7 +84,7 @@ impl Button {
         Self::new(Kind::Risk, id, name)
     }
 
-    /// Shows a choice and opens its [`super::Menu`].
+    /// Shows a choice and opens its [`super::Menu`]. A long name is cut, and then shown on hover.
     pub fn chip(id: impl Into<ElementId>, name: impl Into<SharedString>) -> Self {
         Self::new(Kind::Chip, id, name)
     }
@@ -134,6 +141,11 @@ impl Button {
     pub(super) fn opens(mut self, open: bool) -> Self {
         self.opens = Some(open);
         self
+    }
+
+    /// Whether it gets narrower when there is no room.
+    pub(super) fn shrinks(&self) -> bool {
+        self.kind == Kind::Chip && self.name.chars().count() > SHORT
     }
 
     fn height(&self) -> Pixels {
@@ -195,6 +207,9 @@ impl RenderOnce for Button {
                 })
         };
         let icon_size = if self.kind == Kind::Chip { 14. } else { 16. };
+        let (chip, shrinks) = (self.kind == Kind::Chip, self.shrinks());
+        let text = StyledText::new(self.name.clone());
+        let cut = (chip && self.hint.is_none() && !open).then(|| (self.name.clone(), text.layout().clone()));
         let hint = self.hint.or_else(|| (only_icon && !open).then(|| self.name.clone()));
         let ring = control::ring(&focus, radius, border, window, cx);
 
@@ -206,11 +221,12 @@ impl RenderOnce for Button {
             .aria_label(self.name.clone())
             .when_some(self.opens, |button, open| button.aria_expanded(open))
             .relative()
-            .flex_none()
+            .when(chip, |button| button.max_w(CHIP))
+            .map(|button| if shrinks { button.min_w_0() } else { button.flex_none() })
             .flex()
             .items_center()
             .justify_center()
-            .gap(px(if self.kind == Kind::Chip { 6. } else { 7. }))
+            .gap(px(if chip { 6. } else { 7. }))
             .h(height)
             .when(only_icon, |button| button.w(height))
             .px(pad)
@@ -227,12 +243,11 @@ impl RenderOnce for Button {
             .block_mouse_except_scroll()
             .children(self.lead)
             .children(self.icon.map(|shape| picture(shape, icon_size)))
-            .when(!only_icon, |button| button.child(div().min_w_0().truncate().child(self.name.clone())))
-            .when(self.kind == Kind::Chip && self.opens.is_some(), |button| {
-                button.child(picture(Icon::Down, 12.))
-            })
+            .when(!only_icon, |button| button.child(div().min_w_0().truncate().child(text)))
+            .when(chip && self.opens.is_some(), |button| button.child(picture(Icon::Down, 12.)))
             .children(ring)
             .when_some(hint, tooltip)
+            .when_some(cut, |button, (name, text)| tooltip_if_cut(button, name, text))
             .map(|button| {
                 if self.disabled {
                     return button.opacity(DISABLED);
