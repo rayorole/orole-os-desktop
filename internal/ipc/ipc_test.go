@@ -93,6 +93,28 @@ func TestCancelPropagates(t *testing.T) {
 	}
 }
 
+func TestAMethodCanHaveMoreTimeThanTheOthers(t *testing.T) {
+	s, ep := setup(t)
+	s.CallTimeout = 50 * time.Millisecond
+	wait := func(ctx context.Context, _ json.RawMessage) (any, error) {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(400 * time.Millisecond):
+			return "done", nil
+		}
+	}
+	s.Handle("usual", wait)
+	s.Handle("patient", wait)
+	s.SetTimeout("patient", time.Minute)
+	c := connect(t, ep)
+	wantCode(t, c.Call(context.Background(), "usual", nil, nil), ipc.CodeTimeout)
+	var got string
+	if err := c.Call(context.Background(), "patient", nil, &got); err != nil || got != "done" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
 func TestEventsAndReconnect(t *testing.T) {
 	s, ep := setup(t)
 	c := ipc.NewClient(ipc.Dial(ep), "secret", "t")

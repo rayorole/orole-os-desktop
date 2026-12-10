@@ -48,7 +48,8 @@ Byte payloads (terminal input/output) are base64 strings via Go's `[]byte` JSON 
 | `ping` | none | `{t: unix ms}` |
 
 Every other method is registered by the daemon. Each call runs in its own goroutine under a 30 s default
-deadline (`Server.CallTimeout`); a panic in a handler returns `internal` and is logged.
+deadline (`Server.CallTimeout`). `Server.SetTimeout` gives a method its own: `cli.providers.login` has 6 minutes and
+`cli.providers.install` 15, below the 16 minutes that the clients wait. A panic in a handler returns `internal` and is logged.
 
 ## Error codes
 

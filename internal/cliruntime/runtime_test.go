@@ -351,3 +351,45 @@ func TestLoginAndLogoutRunTheCLIsOwnCommands(t *testing.T) {
 		t.Fatalf("login without the CLI: %v", err)
 	}
 }
+
+// The CLI prints that it opened the browser and then waits. When it is cut off, that line is not what went wrong.
+func TestALoginThatIsCutOffSaysSoAndLeavesARealStatus(t *testing.T) {
+	m := newTestManager(t, &fakeCLI{}, func(c *Config) {
+		c.LookPath = func(string) (string, error) { return "/bin/claude", nil }
+		c.Now = func() time.Time { return time.Unix(0, 0) }
+		c.HTTP = &http.Client{Transport: noNetwork{}}
+		c.Exec = func(ctx context.Context, _ string, args ...string) (string, error) {
+			switch {
+			case args[0] == "--version":
+				return "2.1.296", ctx.Err()
+			case args[1] == "login":
+				<-ctx.Done()
+				return "Opening browser to sign in...", errors.New("exit status 1")
+			case ctx.Err() != nil:
+				return "", ctx.Err()
+			}
+			return `{"loggedIn":false}`, nil
+		}
+	})
+	late, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	st, err := m.Login(late, Claude)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("too late: %v", err)
+	}
+	if st.Auth != SignedOut {
+		t.Fatalf("status after a login that was cut off: %+v", st)
+	}
+	if ready, _ := m.Ready(Claude); ready {
+		t.Fatal("nobody is signed in")
+	}
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := m.Login(gone, Claude); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled: %v", err)
+	}
+}
+
+type noNetwork struct{}
+
+func (noNetwork) RoundTrip(*http.Request) (*http.Response, error) { return nil, errors.New("offline") }

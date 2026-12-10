@@ -28,6 +28,9 @@ working one. The two newest versions are kept. Update is the same operation: it 
 CLI the user installed themselves untouched. Install and sign-in are audited (`cli.install`, `cli.login`,
 `cli.logout`).
 
+Signing in waits up to 5 minutes for the person in the browser (`LoginTimeout`). A sign-in that is cut off answers
+`timeout`, and one that the client cancels answers `canceled`; both stop the CLI and read the sign-in state again.
+
 ## Terms
 Anthropic limits Claude subscription sign-in to ordinary individual use of the unmodified CLI. The Accounts page says so
 next to the Claude row.

@@ -74,6 +74,9 @@ type latestEntry struct {
 	at      time.Time
 }
 
+// LoginTimeout is how long a person has to finish signing in on the vendor's page.
+const LoginTimeout = 5 * time.Minute
+
 // latestTTL is how long a looked-up release number is reused; vendors rate-limit anonymous lookups.
 const latestTTL = 30 * time.Minute
 
@@ -360,12 +363,19 @@ func (m *Manager) authAction(ctx context.Context, id string, args func(spec) []s
 	if path == "" {
 		return Status{}, fmt.Errorf("%s is not installed", s.name)
 	}
-	rctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	rctx, cancel := context.WithTimeout(ctx, LoginTimeout)
 	defer cancel()
-	if out, err := m.cfg.Exec(rctx, path, args(s)...); err != nil {
-		return m.status(ctx, s), fmt.Errorf("could not %s %s: %s", verb, s.name, firstLine(out, err))
+	out, err := m.cfg.Exec(rctx, path, args(s)...)
+	cut := rctx.Err()
+	// Also after it was cut off, the status has to be a real one: Ready reads it.
+	st := m.status(context.WithoutCancel(ctx), s)
+	switch {
+	case err == nil:
+		return st, nil
+	case cut != nil:
+		return st, fmt.Errorf("could not %s %s: %w", verb, s.name, cut)
 	}
-	return m.status(ctx, s), nil
+	return st, fmt.Errorf("could not %s %s: %s", verb, s.name, firstLine(out, err))
 }
 
 func firstLine(out string, err error) string {
