@@ -98,6 +98,35 @@ jobs:
           if (-not $i) { throw "no installer produced" }
           $i | Format-Table Name, Length
 
+  # Companion, the Rust app in companion/. rustup installs the toolchain named in rust-toolchain.toml.
+  companion:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: companion
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The compiled dependencies: GPUI alone takes most of a cold build.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~\.cargo\registry\index
+            ~\.cargo\registry\cache
+            companion\target
+          key: cargo-${{ runner.os }}-${{ hashFiles('companion/rust-toolchain.toml', 'companion/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+      - name: Install the toolchain
+        run: rustup toolchain install
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test
+        run: cargo test --workspace --locked
+
   portable:
     runs-on: ubuntu-latest
     timeout-minutes: 15
