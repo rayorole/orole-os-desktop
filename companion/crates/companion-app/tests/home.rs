@@ -12,7 +12,8 @@ use companion_protocol::{
     DaemonEvent, Method, RpcError, agents, automations, chat, llm, policy, projects, sandbox, settings,
 };
 use gpui_kit::{
-    AppContext, Entity, Modifiers, MouseDownEvent, MouseUpEvent, TestAppContext, VisualTestContext, base, px,
+    AppContext, Entity, Modifiers, MouseDownEvent, MouseUpEvent, Role, TestAppContext, VisualTestContext,
+    base, px,
     test::{TestQueryExt, TestWindowExt},
 };
 use serde_json::{Value, json};
@@ -294,10 +295,79 @@ fn a_model_that_was_chosen_is_never_replaced_by_itself(cx: &mut TestAppContext) 
     assert!(test.calls::<agents::Start>().is_empty());
     test.click("Choose a model");
     test.press("down enter");
-    test.sees("Model: Codex");
+    test.sees("Model: Codex default");
     test.press("enter");
     test.pass(400);
     assert_eq!(test.calls::<agents::Start>()[0]["kind"], "codex");
+}
+
+/// Two agents: one with a few models, one with many.
+fn many_models(fake: &Fake) {
+    fake.on::<agents::Options>(|_| {
+        let many: Vec<_> =
+            (1..=17).map(|n| json!({ "id": format!("m{n}"), "name": format!("Model {n}") })).collect();
+        let agent = |id: &str, name: &str, models: Value| json!({ "id": id, "name": name, "available": true, "structured": true, "modes": ["structured"], "models": models });
+        Ok(json!({ "harnesses": [
+            agent("claude", "Claude Code", json!([
+                { "id": "default", "name": "Default (recommended) (claude-opus-4-5)", "default": true },
+                { "id": "sonnet", "name": "Sonnet" },
+                { "id": "haiku", "name": "Haiku" },
+            ])),
+            agent("pi", "Oh My Pi", json!(many)),
+        ] }))
+    });
+}
+
+#[gpui_kit::test]
+fn many_models_open_above_the_box_and_cover_no_button(cx: &mut TestAppContext) {
+    for (width, height) in [(960., 600.), (1280., 800.)] {
+        let (fake, events) = daemon();
+        many_models(&fake);
+        let mut test = open((fake, events), cx);
+        test.cx.simulate_resize(gpui_kit::size(px(width), px(height)));
+        test.code_task();
+        test.click("Model: Claude Code default");
+        test.pass(400);
+        test.cx.update(|window, _| {
+            let menu = window.find_all_by_role(Role::Menu)[0].bounds();
+            for name in ["Minimise", "Maximise", "Close", "Model: Claude Code default", "Send"] {
+                let button = window.find_by_label(name).bounds();
+                assert!(!menu.intersects(&button), "{menu:?} over {name} at {button:?}");
+            }
+            let (send, text) =
+                (window.find_by_label("Send").bounds(), window.find_by_label("What do you need?").bounds());
+            assert_eq!(menu.right(), send.right() + px(9.), "level with the box");
+            assert!(menu.bottom() < text.top() - px(8.) && menu.top() >= px(44.), "{menu:?}");
+            assert!(menu.size.width == px(320.) && menu.size.height <= px(340.), "{menu:?}");
+            assert_eq!(window.find_all_by_label("Claude Code").len(), 1, "the agent is named once");
+        });
+        test.press("end enter");
+        test.sees("Model: Model 17");
+    }
+}
+
+#[gpui_kit::test]
+fn a_model_has_the_same_name_in_the_list_as_on_the_button(cx: &mut TestAppContext) {
+    let (fake, events) = daemon();
+    many_models(&fake);
+    let mut test = open((fake, events), cx);
+    test.code_task();
+    test.click("Model: Claude Code default");
+    test.sees("Claude Code default");
+    assert!(!test.there("Default"));
+}
+
+#[gpui_kit::test]
+fn while_the_models_are_read_something_moves(cx: &mut TestAppContext) {
+    let (fake, events) = daemon();
+    fake.hold::<agents::Options>();
+    let mut test = open((fake, events), cx);
+    test.code_task();
+    test.sees("Running");
+    many_models(&test.fake);
+    test.pass(400);
+    assert!(!test.there("Running"));
+    test.sees("Model: Claude Code default");
 }
 
 #[gpui_kit::test]

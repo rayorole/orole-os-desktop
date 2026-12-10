@@ -509,6 +509,7 @@ fn archiving_a_bot_says_what_goes_and_then_goes_home(cx: &mut TestAppContext) {
     test.click("Archive");
     test.click("Archive bot");
     assert_eq!(test.calls::<chat::BotsArchive>().last(), Some(&json!({ "id": "b1" })));
+    assert!(test.there("Chief is archived."), "it is not deleted");
     assert_eq!(test.rows(), ["Study"]);
     assert_eq!(test.route(), Route::Home);
     test.press("alt-left");

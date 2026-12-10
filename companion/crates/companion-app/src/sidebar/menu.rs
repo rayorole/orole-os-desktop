@@ -73,11 +73,7 @@ impl Sidebar {
         let said =
             format!("{} is {}.", short(&row.name), if pinned { "pinned" } else { "not pinned any more" });
         let done = self.app.update(cx, |app, cx| app.pin(target, pinned, cx));
-        cx.spawn(async move |_, cx| {
-            let toast = done.await.map_or_else(Toast::problem, |()| Toast::new(said));
-            cx.update(|cx| toast.show(cx));
-        })
-        .detach();
+        Toast::after(done, said, cx);
     }
 
     /// Archives a bot or deletes a task, after a yes.
@@ -102,9 +98,10 @@ fn archive(app: &Entity<App>, id: &str, name: &str, cx: &gpui_kit::App) -> Dialo
         "If it has had a computer of its own, that is deleted for good."
     };
     let text = format!("{stops}Its conversation and memory are kept. {computer}");
-    let (app, id) = (app.clone(), id.to_owned());
+    let (app, id, said) = (app.clone(), id.to_owned(), format!("{name} is archived."));
     Dialog::new(format!("Archive {name}?"), text, "Archive bot", move |_, cx| {
-        Toast::if_failed(app.update(cx, |app, cx| app.archive_bot(id.clone(), cx)), cx);
+        let done = app.update(cx, |app, cx| app.archive_bot(id.clone(), cx));
+        Toast::after(done, said.clone(), cx);
     })
     .risk()
 }

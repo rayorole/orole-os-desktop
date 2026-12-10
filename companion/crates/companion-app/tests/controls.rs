@@ -1,15 +1,19 @@
 //! The controls with the pointer and the keyboard.
 
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Duration,
+};
 
 use companion_app::ui::{
     self, Button, Choice, Dialog, Draft, DraftEvent, Menu, MenuItem, MessageBox, Row, Switch, Toast,
 };
 use gpui_kit::{
-    App, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, ParentElement, Render,
-    Role, Styled, TestAppContext, VisualTestContext, Window, base,
+    App, AppContext, Bounds, Context, Entity, Focusable, Hsla, InteractiveElement, IntoElement, Modifiers,
+    ParentElement, Pixels, Point, Render, Role, Styled, TestAppContext, VisualTestContext, Window, base,
     base::TestSupportExt,
-    div, px,
+    canvas, div, point, px,
     test::{TestQueryExt, TestWindowExt},
 };
 
@@ -185,6 +189,84 @@ fn a_menu_opens_inside_the_window(cx: &mut TestAppContext) {
     });
 }
 
+/// Where the open menu and its button are.
+fn menu_and_button(cx: &mut VisualTestContext) -> (Bounds<Pixels>, Bounds<Pixels>) {
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        (window.find_all_by_role(Role::Menu)[0].bounds(), window.find("open").bounds())
+    })
+}
+
+#[gpui_kit::test]
+fn a_long_menu_scrolls_beside_its_button(cx: &mut TestAppContext) {
+    for top in [300., 560.] {
+        let (_, cx) = show(cx, move |_, _, _| {
+            let items = |_: &mut Window, _: &mut App| {
+                (1..=60)
+                    .map(|n| MenuItem::new(format!("Item {n}"), |_, _| {}).checked(n == 50))
+                    .collect::<Vec<_>>()
+            };
+            let menu = Menu::new("menu", Button::chip("open", "Many"), items);
+            div().absolute().left(px(20.)).top(px(top)).child(menu)
+        });
+        cx.simulate_resize(gpui_kit::size(px(960.), px(700.)));
+        cx.update(|window, cx| window.render_frame(cx));
+        click(cx, "Many");
+        let (menu, button) = menu_and_button(cx);
+        assert!(menu.top() >= px(8.) && menu.bottom() <= px(692.), "{menu:?}");
+        assert!(menu.bottom() <= button.top() || menu.top() >= button.bottom(), "{menu:?} over {button:?}");
+        let chosen = cx.update(|window, _| window.find_by_label("Item 50").bounds());
+        assert!(chosen.top() >= menu.top() && chosen.bottom() <= menu.bottom(), "what is chosen is in view");
+    }
+}
+
+#[gpui_kit::test]
+fn a_menu_stays_with_its_button_when_the_window_changes(cx: &mut TestAppContext) {
+    let (_, cx) = show(cx, |log, _, _| {
+        let log = log.clone();
+        let menu = Menu::new("menu", Button::chip("open", "Fruit"), move |_, _| fruit(&log));
+        div().absolute().left(px(20.)).top_1_2().child(menu)
+    });
+    click(cx, "Fruit");
+    cx.simulate_resize(gpui_kit::size(px(900.), px(500.)));
+    cx.run_until_parked();
+    let (menu, button) = menu_and_button(cx);
+    assert_eq!(menu.top(), button.bottom() + px(6.));
+}
+
+#[gpui_kit::test]
+fn the_lines_of_a_menu_are_evenly_spaced(cx: &mut TestAppContext) {
+    let (_, cx) = show(cx, |log, _, _| {
+        let log = log.clone();
+        Menu::new("menu", Button::chip("open", "Fruit"), move |_, _| fruit(&log))
+    });
+    click(cx, "Fruit");
+    cx.update(|window, _| {
+        let tops = ["Apple", "Banana", "Blueberry", "Cherry"].map(|name| window.find_by_label(name).bounds());
+        assert!(tops.windows(2).all(|two| two[1].top() - two[0].top() == px(37.)), "{tops:?}");
+    });
+}
+
+#[gpui_kit::test]
+fn a_group_is_named_once_above_its_items(cx: &mut TestAppContext) {
+    let (_, cx) = show(cx, |_, _, _| {
+        Menu::new("menu", Button::chip("open", "Food"), |_, _| {
+            [("Apple", "Fruit"), ("Pear", "Fruit"), ("Leek", "Vegetables")]
+                .map(|(name, group)| MenuItem::new(name, |_, _| {}).group(group))
+                .into()
+        })
+    });
+    click(cx, "Food");
+    cx.update(|window, _| {
+        assert_eq!(window.find_all_by_label("Fruit").len(), 1);
+        let tops = ["Fruit", "Apple", "Pear", "Vegetables", "Leek"]
+            .map(|name| f32::from(window.find_by_label(name).bounds().top()));
+        assert!(tops.is_sorted(), "{tops:?}");
+        assert_eq!(window.find_by_label("Pear").description(), Some("Fruit"), "also heard with each item");
+    });
+}
+
 type Names = Rc<RefCell<Vec<&'static str>>>;
 
 /// An open menu whose names can change.
@@ -355,6 +437,127 @@ fn a_long_name_leaves_room_for_the_mark(cx: &mut TestAppContext) {
         assert_eq!((mark.size.width, mark.right()), (px(16.), row.right() - px(8.)));
         assert_eq!(row.size.width, px(224.));
     });
+}
+
+/// Draws nothing. It tells the colour that text has there, for every frame.
+fn probe(tell: impl Fn(Hsla) + 'static) -> impl IntoElement {
+    canvas(move |_, window, _| tell(window.text_style().color), |_, _, _, _| {}).size(px(1.))
+}
+
+fn point_at(cx: &mut VisualTestContext, at: Point<Pixels>) {
+    // A pointer is on a whole pixel.
+    let at = at.map(|at| at.floor());
+    cx.simulate_mouse_move(at, None, Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|window, cx| window.render_frame(cx));
+}
+
+#[gpui_kit::test]
+fn a_row_that_was_left_is_quiet_again(cx: &mut TestAppContext) {
+    let (frames, chosen) = (Rc::new(RefCell::new(vec![])), Rc::new(Cell::new("")));
+    let (drawn, on) = (frames.clone(), chosen.clone());
+    let (_, cx) = show(cx, move |_, _, _| {
+        let row = |name: &'static str| {
+            let choose = on.clone();
+            Row::new(name, name).selected(on.get() == name).on_click(move |_, window, _| {
+                choose.set(name);
+                window.refresh();
+            })
+        };
+        let (now, drawn) = (on.get(), drawn.clone());
+        let probe = probe(move |color| drawn.borrow_mut().push((now, color)));
+        div().w(px(224.)).child(row("Apps").trail(probe)).child(row("Settings"))
+    });
+    let (quiet, full) = cx.update(|_, cx| (ui::theme(cx).muted, ui::theme(cx).foreground));
+    for (name, color) in [("Apps", full), ("Settings", quiet)] {
+        let at = cx.update(|window, _| window.find_by_label(name).bounds().center());
+        point_at(cx, at);
+        click(cx, name);
+        // The first frame is often the last one for a long time.
+        let frames: Vec<_> = frames.take().into_iter().filter(|(now, _)| *now == name).collect();
+        assert!(!frames.is_empty() && frames.iter().all(|(_, drawn)| *drawn == color), "{name}: {frames:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_button_that_was_off_is_quiet_again(cx: &mut TestAppContext) {
+    let (color, off) = (Rc::new(Cell::new(Hsla::default())), Rc::new(Cell::new(false)));
+    let (drawn, now) = (color.clone(), off.clone());
+    let (_, cx) = show(cx, move |_, _, _| {
+        let drawn = drawn.clone();
+        div().child(Button::chip("chip", "Website").lead(probe(move |c| drawn.set(c))).disabled(now.get()))
+    });
+    let at = cx.update(|window, _| window.find("chip").bounds().center());
+    point_at(cx, at);
+    let (quiet, full) = cx.update(|_, cx| (ui::theme(cx).muted, ui::theme(cx).foreground));
+    assert_eq!(color.get(), full);
+    for to in [true, false] {
+        off.set(to);
+        cx.update(|window, cx| {
+            window.refresh();
+            window.render_frame(cx);
+        });
+        assert_eq!(color.get(), quiet, "off: {to}");
+        point_at(cx, point(px(700.), px(500.)));
+    }
+}
+
+/// Rests the pointer at `at` and gives the place of the hint.
+fn hint_at(cx: &mut VisualTestContext, at: Point<Pixels>) -> Option<Bounds<Pixels>> {
+    point_at(cx, at);
+    cx.executor().advance_clock(Duration::from_millis(600));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.render_frame(cx));
+    cx.executor().advance_clock(Duration::from_millis(400));
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        window.find_all_by_role(Role::Tooltip).first().map(|hint| hint.bounds())
+    })
+}
+
+#[gpui_kit::test]
+fn a_hint_never_covers_its_button(cx: &mut TestAppContext) {
+    let (_, cx) = show(cx, |_, _, _| {
+        let button = |id: &'static str| Button::icon(id, ui::Icon::Search, "Search");
+        div()
+            .size_full()
+            .child(div().absolute().top(px(40.)).left(px(100.)).child(button("middle")))
+            .child(div().absolute().top(px(40.)).right_0().child(button("right")))
+            .child(div().absolute().bottom_0().left_0().child(button("low")))
+    });
+    for id in ["middle", "right", "low"] {
+        let (button, all) = cx.update(|window, _| (window.find(id).bounds(), window.viewport_size()));
+        let hint = hint_at(cx, button.center()).expect(id);
+        assert!(hint.left() >= px(0.) && hint.right() <= all.width, "{id}: {hint:?}");
+        assert!(hint.size.height < px(40.), "on one line");
+        if id == "low" {
+            assert_eq!(hint.bottom(), button.top() - px(6.));
+        } else {
+            assert_eq!(hint.top(), button.bottom() + px(6.));
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_hint_of_a_long_name_stands_beside_the_list(cx: &mut TestAppContext) {
+    let (_, cx) = show(cx, |_, _, _| {
+        let more = Button::icon("more", ui::Icon::More, "More").small().in_row();
+        div()
+            .w(px(240.))
+            .p(px(8.))
+            .child(Row::new("row", "name ".repeat(40)).lead(div()).trail(more))
+            .child(Row::new("short", "Chief"))
+    });
+    let (row, short, more) =
+        cx.update(|window, _| ["row", "short", "more"].map(|id| window.find(id).bounds()).into());
+    let hint = hint_at(cx, row.center()).expect("it is cut");
+    assert!(hint.left() > px(240.), "{hint:?}");
+    assert_eq!(hint.top(), row.top());
+    assert_eq!(hint.size.height, px(3. * 18. + 12.), "three lines at most");
+    point_at(cx, more.center());
+    let left = cx.update(|window, _| window.find_all_by_role(Role::Tooltip).len());
+    assert_eq!(left, 0, "gone as soon as the pointer is at the dots");
+    assert_eq!(hint_at(cx, short.center()), None, "this one is there in full");
 }
 
 fn ask(log: &Log, window: &mut Window, cx: &mut App) {

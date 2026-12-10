@@ -12,13 +12,20 @@ use gpui_kit::{
     px,
 };
 
-use super::{Button, Icon, control::DISABLED, icon, motion, theme, tooltip};
+use super::{Button, Icon, control::DISABLED, icon, motion, theme, tooltip::tooltip_aside};
+use crate::title_bar;
+
+/// Between the edge of the window and a menu.
+const EDGE: Pixels = px(8.);
+/// A menu that has this much room below its button scrolls there. With less, it may open above it.
+const ENOUGH: Pixels = px(160.);
 
 type Select = Rc<dyn Fn(&mut Window, &mut App)>;
 
 pub struct MenuItem {
     name: SharedString,
     detail: Option<SharedString>,
+    group: Option<SharedString>,
     lead: Option<AnyElement>,
     checked: Option<bool>,
     disabled: Option<SharedString>,
@@ -30,6 +37,7 @@ impl MenuItem {
         Self {
             name: name.into(),
             detail: None,
+            group: None,
             lead: None,
             checked: None,
             disabled: None,
@@ -40,6 +48,12 @@ impl MenuItem {
     /// A second line in quiet text.
     pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
         self.detail = Some(detail.into());
+        self
+    }
+
+    /// What it belongs to, named once above the items that follow each other in it.
+    pub fn group(mut self, group: impl Into<SharedString>) -> Self {
+        self.group = Some(group.into());
         self
     }
 
@@ -61,6 +75,7 @@ impl MenuItem {
     }
 }
 
+type Above = Box<dyn Fn() -> Bounds<Pixels>>;
 type Items = Box<dyn Fn(&mut Window, &mut App) -> Vec<MenuItem>>;
 
 #[derive(IntoElement)]
@@ -68,6 +83,7 @@ pub struct Menu {
     id: ElementId,
     button: Button,
     width: Pixels,
+    above: Option<Above>,
     items: Items,
 }
 
@@ -78,11 +94,17 @@ impl Menu {
         button: Button,
         items: impl Fn(&mut Window, &mut App) -> Vec<MenuItem> + 'static,
     ) -> Self {
-        Self { id: id.into(), button, width: px(250.), items: Box::new(items) }
+        Self { id: id.into(), button, width: px(250.), above: None, items: Box::new(items) }
     }
 
     pub fn width(mut self, width: Pixels) -> Self {
         self.width = width;
+        self
+    }
+
+    /// Opens above `what` the button is in and level with its right edge, instead of below the button.
+    pub fn above(mut self, what: impl Fn() -> Bounds<Pixels> + 'static) -> Self {
+        self.above = Some(Box::new(what));
         self
     }
 }
@@ -96,6 +118,8 @@ pub struct Popup {
     from: FocusHandle,
     list: FocusHandle,
     scroll: ScrollHandle,
+    /// It just opened, so the chosen item still has to come into view.
+    fresh: Cell<bool>,
     /// What it opens beside: a button, or the point of a click.
     place: Rc<Cell<Bounds<Pixels>>>,
     _blur: Subscription,
@@ -118,6 +142,7 @@ impl Popup {
             from,
             list,
             scroll: ScrollHandle::new(),
+            fresh: Cell::default(),
             place: Rc::default(),
             _blur: blur,
         }
@@ -149,7 +174,7 @@ impl Popup {
         give_back(this, window, cx);
         open.then(|| {
             let items = items(window, cx);
-            panel(this, items, width, window, cx)
+            panel(this, items, width, None, window, cx)
         })
     }
 }
@@ -169,6 +194,7 @@ fn set(state: &Entity<Popup>, open: bool, window: &mut Window, cx: &mut App) {
             return;
         }
         state.open = open;
+        state.fresh.set(open);
         state.at = None;
         cx.notify();
         if open {
@@ -206,7 +232,9 @@ impl RenderOnce for Menu {
         };
         give_back(&state, window, cx);
         let shrinks = self.button.shrinks();
-        let panel = open.then(|| panel(&state, (self.items)(window, cx), self.width, window, cx));
+        let above = self.above.map(|above| above());
+        let panel = open.then(|| panel(&state, (self.items)(window, cx), self.width, above, window, cx));
+        let moved = state.downgrade();
         let button = self.button.track_focus(&button).opens(open).on_click(move |_, window, cx| {
             let open = state.read(cx).open;
             set(&state, !open, window, cx);
@@ -215,7 +243,19 @@ impl RenderOnce for Menu {
             .id(self.id)
             .relative()
             .map(|menu| if shrinks { menu.min_w_0() } else { menu.flex_none() })
-            .child(canvas(move |bounds, _, _| place.set(bounds), |_, _, _, _| {}).absolute().inset_0())
+            .child(
+                canvas(
+                    move |bounds, _, cx| {
+                        // The list was placed with the bounds of the frame before.
+                        if place.replace(bounds) != bounds && open {
+                            cx.defer(move |cx| drop(moved.update(cx, |_, cx| cx.notify())));
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            )
             .child(button)
             .children(panel)
     }
@@ -225,10 +265,16 @@ fn panel(
     state: &Entity<Popup>,
     items: Vec<MenuItem>,
     width: Pixels,
+    above: Option<Bounds<Pixels>>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let Popup { at, list, scroll, place, .. } = state.read(cx);
+    let Popup { at, list, scroll, place, fresh, .. } = state.read(cx);
+    if fresh.take()
+        && let Some(chosen) = items.iter().position(|item| item.checked == Some(true))
+    {
+        scroll.scroll_to_item(chosen);
+    }
     let names: Vec<SharedString> = items.iter().map(|item| item.name.clone()).collect();
     let at = at.as_ref().and_then(|at| find(&names, at));
     let (list, scroll, place) = (list.clone(), scroll.clone(), place.get());
@@ -282,10 +328,36 @@ fn panel(
             }
         }
     };
-    let rows: Vec<_> =
-        items.into_iter().enumerate().map(|(index, item)| row(state, index, count, at, item, cx)).collect();
+    let look = Look {
+        strong: items.iter().any(|item| item.detail.is_some()),
+        tight: items.iter().any(|item| item.group.is_some()),
+    };
+    let mut group = None;
+    let rows: Vec<_> = items
+        .into_iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let new = item.group.clone().filter(|_| item.group != group);
+            group = item.group.clone();
+            // In one box, so that the name of the group comes into view with its first item.
+            div()
+                .flex_none()
+                .children(new.map(|name| heading(name, index, cx)))
+                .child(row(state, index, count, at, item, look, cx))
+        })
+        .collect();
+    let window_size = window.viewport_size();
+    // Right at the point of a click, a little below a button.
+    let gap = if place.size.height > px(0.) { px(6.) } else { px(0.) };
+    let height = match above {
+        // Never over the buttons of the window.
+        Some(what) => (what.top() - EDGE - title_bar::HEIGHT).floor().clamp(px(80.), px(340.)),
+        None => {
+            let below = window_size.height - place.bottom() - gap - EDGE;
+            if below >= ENOUGH { below } else { below.max(place.top() - gap - EDGE) }
+        }
+    };
     let theme = theme(cx);
-    let edge = px(8.);
     let list = div()
         .id("menu")
         .test_support()
@@ -297,8 +369,8 @@ fn panel(
         .relative()
         .flex()
         .flex_col()
-        .w(width.min(window.viewport_size().width - edge * 2.))
-        .max_h(window.viewport_size().height - edge * 2.)
+        .w(width.min(window_size.width - EDGE * 2.))
+        .max_h(height)
         .overflow_y_scroll()
         .track_scroll(&scroll)
         .p(px(5.))
@@ -311,15 +383,41 @@ fn panel(
         .text_size(px(14.))
         .text_color(theme.foreground)
         .children(rows);
-    // Right at the point of a click, a little below a button.
-    let gap = if place.size.height > px(0.) { px(6.) } else { px(0.) };
-    let placed = anchored()
-        .attach(place, Anchor::BottomLeft)
-        .anchor(Anchor::TopLeft)
-        .offset(point(px(0.), gap))
-        .snap_to_window_with_margin(edge)
-        .child(motion::rise(list, "open"));
+    let placed = match above {
+        Some(what) => {
+            anchored().attach(what, Anchor::TopRight).anchor(Anchor::BottomRight).offset(point(px(0.), -EDGE))
+        }
+        None => {
+            anchored().attach(place, Anchor::BottomLeft).anchor(Anchor::TopLeft).offset(point(px(0.), gap))
+        }
+    };
+    let placed = placed.snap_to_window_with_margin(EDGE).child(motion::rise(list, "open"));
     deferred(placed).with_priority(1).into_any_element()
+}
+
+/// What the lines of one menu share.
+#[derive(Clone, Copy)]
+struct Look {
+    /// Names stand out from the quiet line below some of them.
+    strong: bool,
+    /// The list is long and has groups.
+    tight: bool,
+}
+
+fn heading(name: SharedString, index: usize, cx: &App) -> impl IntoElement + use<> {
+    div()
+        .id(("group", index))
+        .test_support()
+        .role(Role::Label)
+        .aria_label(name.clone())
+        .pt(px(if index == 0 { 4. } else { 9. }))
+        .pb(px(3.))
+        .px(px(10.))
+        .text_size(px(13.))
+        .line_height(px(20.))
+        .text_color(theme(cx).faint)
+        .truncate()
+        .child(name)
 }
 
 fn row(
@@ -328,11 +426,11 @@ fn row(
     count: usize,
     at: Option<usize>,
     item: MenuItem,
+    look: Look,
     cx: &App,
 ) -> impl IntoElement + use<> {
     let theme = theme(cx);
     let (over, choose) = (state.clone(), state.clone());
-    let two_lines = item.detail.is_some();
     let (select, name) = (item.select, item.name.clone());
     let disabled = item.disabled.is_some();
     div()
@@ -340,7 +438,7 @@ fn row(
         .test_support()
         .role(if item.checked.is_some() { Role::MenuItemRadio } else { Role::MenuItem })
         .aria_label(item.name.clone())
-        .when_some(item.detail.clone(), |row, detail| row.aria_description(detail))
+        .when_some(item.detail.clone().or(item.group), |row, more| row.aria_description(more))
         .when_some(item.checked, |row, checked| {
             // Windows reads the choice from `toggled`, other systems from `selected`.
             row.aria_selected(checked).aria_toggled(if checked { Toggled::True } else { Toggled::False })
@@ -353,11 +451,11 @@ fn row(
         .flex()
         .gap(px(11.))
         .px(px(10.))
-        .py(px(if two_lines { 8. } else { 6. }))
+        .map(|row| if look.tight { row.h(px(32.)).items_center() } else { row.py(px(8.)) })
         .rounded(theme.radius_small)
-        .line_height(px(20.))
+        .line_height(px(21.))
         .when_some(item.lead, |row, lead| {
-            let slot = div().flex_none().w(px(16.)).h(px(20.)).flex().items_center().justify_center();
+            let slot = div().flex_none().w(px(16.)).h(px(21.)).flex().items_center().justify_center();
             row.child(slot.child(lead))
         })
         .child(
@@ -367,7 +465,7 @@ fn row(
                 .child(
                     div()
                         .truncate()
-                        .when(two_lines, |name| name.font_weight(FontWeight::MEDIUM))
+                        .when(look.strong, |name| name.font_weight(FontWeight::MEDIUM))
                         .child(item.name.clone()),
                 )
                 .when_some(item.detail, |text, detail| {
@@ -377,11 +475,11 @@ fn row(
                 }),
         )
         .when(item.checked == Some(true), |row| {
-            let slot = div().flex_none().h(px(20.)).flex().items_center();
+            let slot = div().flex_none().h(px(21.)).flex().items_center();
             row.child(slot.child(icon(Icon::Check).text_color(theme.foreground)))
         })
         .map(|row| match item.disabled {
-            Some(why) => tooltip(row.opacity(DISABLED), why),
+            Some(why) => tooltip_aside(row.opacity(DISABLED), why),
             None => row
                 .on_mouse_move(move |_, _, cx| {
                     over.update(cx, |state, cx| {

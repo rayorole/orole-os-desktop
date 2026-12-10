@@ -269,13 +269,14 @@ impl RenderOnce for Button {
             .children(ring)
             .when_some(hint, tooltip)
             .when_some(cut, |button, (name, text)| tooltip_if_cut(button, name, text))
+            // Also when it is off: GPUI forgets to look whether the pointer left a button without a hover style.
+            .hover(|style| if self.disabled { style } else { style.bg(over.0).text_color(over.1) })
             .map(|button| {
                 if self.disabled {
                     return button.opacity(DISABLED);
                 }
                 button
                     .when(!self.in_row, |button| button.track_focus(&focus.tab_stop(true)))
-                    .hover(|style| style.bg(over.0).text_color(over.1))
                     .active(|style| motion::press(style.bg(down).text_color(over.1)))
                     .when_some(self.click, |button, click| button.on_click(click))
             })

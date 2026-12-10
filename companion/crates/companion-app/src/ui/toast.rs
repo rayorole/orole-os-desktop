@@ -43,6 +43,15 @@ impl Toast {
         .detach();
     }
 
+    /// Says `done` once it is, or what went wrong.
+    pub fn after(task: Task<Result<(), String>>, done: String, cx: &mut App) {
+        cx.spawn(async move |cx| {
+            let toast = task.await.map_or_else(Self::problem, |()| Self::new(done));
+            cx.update(|cx| toast.show(cx));
+        })
+        .detach();
+    }
+
     /// Such as "Undo". The toast then stays longer.
     pub fn action(
         mut self,

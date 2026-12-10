@@ -139,11 +139,10 @@ impl RenderOnce for Choice {
                 .whitespace_nowrap()
                 .text_color(if on { theme.foreground } else { theme.muted })
                 .child(text)
+                // Also on the chosen one: GPUI forgets to look whether the pointer left it without a hover style.
+                .hover(move |style| if disabled { style } else { style.text_color(hover) })
                 .when_some(change, |option, change| {
-                    option
-                        .hover(move |style| style.text_color(hover))
-                        .active(motion::press)
-                        .on_click(move |_, window, cx| change(index, window, cx))
+                    option.active(motion::press).on_click(move |_, window, cx| change(index, window, cx))
                 })
         });
 

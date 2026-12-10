@@ -16,18 +16,15 @@ pub struct Model {
 impl Model {
     fn new(agent: &HarnessOption, model: Option<&ModelOption>) -> Self {
         let full = |mode: &PermissionModeSupport| mode.mode == PermissionMode::Yolo && mode.available;
+        let name = model.map(|model| short(&model.name)).filter(|name| name != "Default");
         Self {
             agent: agent.id.clone(),
             agent_name: agent.name.clone(),
             id: model.map(|model| model.id.clone()).unwrap_or_default(),
-            name: model.map_or_else(|| agent.name.clone(), |model| short(&model.name)),
+            // "Default" alone does not say of what.
+            name: name.unwrap_or_else(|| format!("{} default", agent.name)),
             full_access: agent.permission_modes.iter().any(full),
         }
-    }
-
-    /// For the button: "Default" alone does not say of what.
-    pub fn label(&self) -> &str {
-        if self.name == "Default" { &self.agent_name } else { &self.name }
     }
 }
 
@@ -81,7 +78,9 @@ mod tests {
     fn only_what_is_installed_can_be_chosen() {
         let names: Vec<_> = all(&agents()).into_iter().map(|model| (model.name, model.id)).collect();
         let pair = |name: &str, id: &str| (name.to_owned(), id.to_owned());
-        assert_eq!(names, [pair("Sonnet 4.5", "sonnet"), pair("Default", "default"), pair("Codex", "")]);
+        let expected =
+            [pair("Sonnet 4.5", "sonnet"), pair("Claude Code default", "default"), pair("Codex default", "")];
+        assert_eq!(names, expected);
     }
 
     #[test]
@@ -92,8 +91,8 @@ mod tests {
         };
         let claude = first(&[]);
         assert_eq!(
-            (claude.id.as_str(), claude.label(), claude.full_access),
-            ("default", "Claude Code", true)
+            (claude.id.as_str(), claude.name.as_str(), claude.full_access),
+            ("default", "Claude Code default", true)
         );
         assert_eq!((first(&["codex"]).agent.as_str(), first(&["codex"]).full_access), ("codex", false));
         assert_eq!(first(&["openrouter"]).agent, "claude");

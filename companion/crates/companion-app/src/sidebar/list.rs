@@ -2,9 +2,9 @@
 
 use companion_state::{Mark as Marked, Row as Item, Target};
 use gpui_kit::{
-    AnyElement, Bounds, Context, HoverListenerMode, InteractiveElement, IntoElement, ParentElement, Role,
-    SharedString, StatefulInteractiveElement, Styled, Window, base::TestSupportExt,
-    component::scroll::Scrollbar, div, prelude::FluentBuilder, px,
+    AnyElement, App, Bounds, Context, HoverListenerMode, InteractiveElement, IntoElement, ParentElement,
+    Pixels, Role, SharedString, StatefulInteractiveElement, Styled, Window, base::TestSupportExt, canvas,
+    component::scroll::Scrollbar, div, fill, prelude::FluentBuilder, px,
 };
 
 use super::{
@@ -85,7 +85,18 @@ impl Sidebar {
             .left_0()
             .right(px(-3.))
             .child(Scrollbar::vertical(&self.scroll));
-        div().relative().flex_1().min_h_0().mt(px(GAP)).child(list).child(bar)
+        div().relative().flex_1().min_h_0().mt(px(GAP)).child(list).child(self.more_below(cx)).child(bar)
+    }
+
+    /// A line where the list is cut off, as long as more follows below it.
+    fn more_below(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let (scroll, color) = (self.scroll.clone(), theme(cx).border);
+        let paint = move |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
+            if scroll.max_offset().y + scroll.offset().y >= px(1.) {
+                window.paint_quad(fill(bounds, color));
+            }
+        };
+        canvas(|_, _, _| {}, paint).absolute().bottom_0().left_0().right_0().h(px(1.))
     }
 
     fn line(&self, line: &Line, spots: &[Spot], at: Option<usize>, cx: &mut Context<Self>) -> AnyElement {

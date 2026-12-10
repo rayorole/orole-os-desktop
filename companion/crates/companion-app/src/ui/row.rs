@@ -6,7 +6,10 @@ use gpui_kit::{
     base::TestSupportExt, div, prelude::FluentBuilder, px,
 };
 
-use super::{control, motion, theme, tooltip, tooltip::tooltip_if_cut};
+use super::{
+    control, motion, theme,
+    tooltip::{Place, tooltip_if_cut_in, watch},
+};
 
 pub const ROW_HEIGHT: Pixels = px(31.);
 
@@ -26,7 +29,6 @@ pub struct Row {
     id: ElementId,
     name: SharedString,
     state: Option<SharedString>,
-    hint: Option<SharedString>,
     lead: Option<AnyElement>,
     trail: Option<AnyElement>,
     selected: bool,
@@ -45,7 +47,6 @@ impl Row {
             id: id.into(),
             name: name.into(),
             state: None,
-            hint: None,
             lead: None,
             trail: None,
             selected: false,
@@ -74,11 +75,6 @@ impl Row {
     /// What the mark means, read out after the name.
     pub fn state(mut self, state: impl Into<SharedString>) -> Self {
         self.state = Some(state.into());
-        self
-    }
-
-    pub fn hint(mut self, hint: impl Into<SharedString>) -> Self {
-        self.hint = Some(hint.into());
         self
     }
 
@@ -143,7 +139,9 @@ impl RenderOnce for Row {
         let (hover, down, text) = (theme.row_hover, theme.selected, theme.foreground);
         let full = self.selected || self.strong || self.bold || self.lit;
         let name = StyledText::new(self.name.clone());
-        let cut = (self.hint.is_none() && !self.lit).then(|| (self.name.clone(), name.layout().clone()));
+        let (place, drawn, whole) = (Place::default(), name.layout().clone(), self.name.clone());
+        let line = place.clone();
+        let (selected, lit) = (self.selected, self.lit);
 
         div()
             .id(self.id)
@@ -169,16 +167,24 @@ impl RenderOnce for Row {
             .text_color(if full { theme.foreground } else { theme.muted })
             .when(self.bold, |row| row.font_weight(FontWeight::MEDIUM))
             .when(self.lit && !self.selected, |row| row.bg(hover))
-            .when(!self.selected, |row| row.hover(move |style| style.bg(hover).text_color(text)))
+            // Also when selected: GPUI forgets to look whether the pointer left a row without a hover style.
+            .hover(move |style| if selected { style } else { style.bg(hover).text_color(text) })
             .active(move |style| motion::press(style.bg(down)))
             .when_some(self.lead, |row, lead| {
                 row.child(div().flex_none().size(px(16.)).flex().items_center().justify_center().child(lead))
             })
-            .child(div().flex_1().min_w_0().truncate().child(name))
+            .child(
+                div()
+                    .id("name")
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(name)
+                    .when(!lit, |name| tooltip_if_cut_in(name, line, whole, drawn)),
+            )
             .when_some(self.trail, |row, trail| row.child(div().flex_none().child(trail)))
             .children(ring)
-            .when_some(self.hint, tooltip)
-            .when_some(cut, |row, (name, text)| tooltip_if_cut(row, name, text))
+            .child(watch(&place))
             .when_some(self.over, |row, over| row.on_hover(over))
             .when_some(self.menu, |row, menu| {
                 row.on_aux_click(move |event, window, cx| {

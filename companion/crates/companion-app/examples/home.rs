@@ -2,6 +2,7 @@
 //! `dark` is the mode and `task` starts with a code task. `still` and `off` are the settings of the scene.
 //! `empty` has no bots or projects, `out` no account, `broken` refuses everything, and `slow` never answers.
 //! After four seconds `gone` loses the first bot and project, and `late` refuses what was sent.
+//! `many` has twenty-one models, and `looking` never finds one.
 //! `front` moves as if the window is in front. Only a build with debug assertions does that.
 #![windows_subsystem = "windows"]
 
@@ -39,7 +40,7 @@ fn projects() -> Value {
     ])
 }
 
-fn agents() -> Value {
+fn agents(many: bool) -> Value {
     let modes = json!([{ "mode": "manual", "available": true }, { "mode": "yolo", "available": true }]);
     let agent = |id: &str, name: &str, models: Value| {
         json!({
@@ -47,14 +48,24 @@ fn agents() -> Value {
             "permissionModes": modes, "models": models,
         })
     };
-    json!({ "harnesses": [
-        agent("claude", "Claude Code", json!([
-            { "id": "default", "name": "Default (recommended) (claude-opus-4-5)", "default": true },
-            { "id": "sonnet", "name": "Sonnet 4.5" },
-            { "id": "haiku", "name": "Haiku 4.5" },
-        ])),
+    let mut all = vec![
+        agent(
+            "claude",
+            "Claude Code",
+            json!([
+                { "id": "default", "name": "Default (recommended) (claude-opus-4-5)", "default": true },
+                { "id": "sonnet", "name": "Sonnet 4.5" },
+                { "id": "haiku", "name": "Haiku 4.5" },
+            ]),
+        ),
         agent("codex", "Codex", json!([{ "id": "gpt-5.1-codex", "name": "GPT-5.1 Codex", "default": true }])),
-    ] })
+    ];
+    if many {
+        let name = |n| json!({ "id": format!("m{n}"), "name": format!("Open model {n}") });
+        let more: Vec<_> = (1..=17).map(name).collect();
+        all.push(agent("pi", "Oh My Pi", json!(more)));
+    }
+    json!({ "harnesses": all })
 }
 
 fn refuse<M: Method>(fake: &Fake) {
@@ -94,7 +105,12 @@ fn main() {
         ]))
     });
     fake.hold::<llm::CliLogin>();
-    fake.on::<agents::Options>(|_| Ok(agents()));
+    if has("looking") {
+        fake.hold::<agents::Options>();
+    } else {
+        let many = has("many");
+        fake.on::<agents::Options>(move |_| Ok(agents(many)));
+    }
     if has("broken") {
         refuse::<chat::Send>(&fake);
         refuse::<agents::Start>(&fake);

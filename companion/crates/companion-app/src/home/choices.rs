@@ -6,7 +6,7 @@ use companion_protocol::{agents::PermissionMode, projects::Project, settings::Ag
 use companion_state::{Changes, Target};
 use gpui_kit::{
     AnyElement, App as Cx, Context, Div, Entity, Focusable, InteractiveElement, IntoElement, ParentElement,
-    PathPromptOptions, Styled, Window, div, px,
+    PathPromptOptions, Styled, Window, div, prelude::FluentBuilder, px,
 };
 use serde::Deserialize;
 
@@ -17,7 +17,7 @@ use super::{
 };
 use crate::{
     app::{Accounts, App, Route, Start, now_ms},
-    ui::{BotShape, Button, Choice, Dialog, Icon, Menu, MenuItem, icon, theme},
+    ui::{BotShape, Button, Choice, Dialog, Icon, Mark, Menu, MenuItem, State, icon, theme},
 };
 
 const WAIT: &str = "Wait until this is sent.";
@@ -111,7 +111,7 @@ impl Home {
                 None => {
                     let others = !models::all(app.agents()?.as_ref().ok()?).is_empty();
                     let model = self.model.as_ref().filter(|_| others && self.chosen_model(cx).is_none())?;
-                    (model.label(), "Choose another model.")
+                    (model.name.as_str(), "Choose another model.")
                 }
             },
         };
@@ -240,7 +240,7 @@ impl Home {
         };
         let button = button.small().with_icon(Icon::Folder).disabled(self.sending);
         Menu::new("projects", button, move |_, cx| {
-            let quiet = theme(cx).muted;
+            let color = theme(cx).foreground;
             let projects = projects(app.read(cx));
             let same = |name: &str| projects.iter().filter(|each| project_name(each) == name).count() > 1;
             let item = |project: &&Project| {
@@ -248,16 +248,17 @@ impl Home {
                 let (twice, pick) = (same(&name), Pick::by_owner(project.id.clone(), name.clone()));
                 let item =
                     MenuItem::new(name, change(&home, move |home, _, _| home.project = Some(pick.clone())))
-                        .lead(icon(Icon::Folder).text_color(quiet))
+                        .lead(icon(Icon::Folder).text_color(color))
                         .checked(project.id == chosen.id);
                 let item = if twice { item.detail(project.path.clone()) } else { item };
                 if project.missing { item.disabled("This folder is not there any more.") } else { item }
             };
             let add = MenuItem::new("Add a folder", change(&home, Self::pick_folder))
-                .lead(icon(Icon::Plus).text_color(quiet))
+                .lead(icon(Icon::Plus).text_color(color))
                 .checked(false);
             projects.iter().map(item).chain([add]).collect()
         })
+        .width(px(230.))
         .into_any_element()
     }
 
@@ -326,11 +327,15 @@ impl Home {
                 Some(Ok(_)) => "No AI for code tasks is installed on this PC.",
                 Some(Err(_)) => "The models could not be read. Send tries again.",
             };
-            return Button::chip("model", "Model").disabled(true).hint(why).into_any_element();
+            let button = Button::chip("model", "Model").disabled(true).hint(why);
+            let looking = app.agents().is_none();
+            return button
+                .when(looking, |button| button.lead(Mark::new("looking", State::Running).small()))
+                .into_any_element();
         }
-        let (app, home) = (self.app.clone(), cx.entity());
+        let (app, home, glass) = (self.app.clone(), cx.entity(), self.glass.clone());
         let button = match &chosen {
-            Some(model) => chip("model", "Model", model.label()),
+            Some(model) => chip("model", "Model", &model.name),
             None => Button::chip("model", "Choose a model"),
         };
         let button = button.disabled(self.sending);
@@ -340,11 +345,12 @@ impl Home {
                 let (name, agent, checked) =
                     (model.name.clone(), model.agent_name.clone(), Some(&model) == chosen.as_ref());
                 let choose = change(&home, move |home, _, _| home.model = Some(model.clone()));
-                let item = MenuItem::new(name.clone(), choose).checked(checked);
-                if name == agent { item } else { item.detail(agent) }
+                MenuItem::new(name, choose).group(agent).checked(checked)
             };
             agents.iter().flat_map(|agents| models::all(agents)).map(item).collect()
         })
+        .width(px(320.))
+        .above(move || glass.get().bounds)
         .into_any_element()
     }
 }
