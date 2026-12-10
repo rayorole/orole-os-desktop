@@ -12,7 +12,7 @@ const PREVIEW: usize = 160;
 /// Where a message stands in its chat.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Place {
-    /// 0 when only a list told of the message.
+    /// 0 when only a list told of the message, or the link was lost since.
     seq: i64,
     pub at: i64,
 }
@@ -50,7 +50,7 @@ pub(crate) struct Held {
     pub news: Place,
     /// That answer is an error.
     pub failed: bool,
-    /// The number of the last message, 0 when only a list told of it.
+    /// The number of the last message, 0 as in [`Place`].
     last_seq: i64,
     /// What the last message asks, when an event told.
     question: String,
@@ -240,6 +240,8 @@ impl Bots {
     pub fn link_lost(&mut self) {
         for held in self.held.values_mut() {
             (held.working, held.bot.running) = (false, false);
+            // The chat may be cleared meanwhile, and then the daemon counts from the start again.
+            (held.news.seq, held.last_seq) = (0, 0);
         }
     }
 }

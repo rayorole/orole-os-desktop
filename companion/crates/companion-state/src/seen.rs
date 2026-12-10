@@ -99,18 +99,21 @@ impl Seen {
         self.trim();
     }
 
+    /// Forgets the oldest looks. Those that were undone go last: `since` cannot stand in for them.
     fn trim(&mut self) {
         while self.bots.len() + self.tasks.len() > Self::MAX {
-            let bot =
-                self.bots.iter().min_by_key(|(_, look)| look.at).map(|(id, look)| (look.at, id.clone()));
-            let task =
-                self.tasks.iter().min_by_key(|(_, look)| look.at).map(|(id, look)| (look.at, id.clone()));
+            let bot = self.bots.iter().map(|(id, look)| (look.undone > 0, look.at, id)).min();
+            let task = self.tasks.iter().map(|(id, look)| (false, look.at, id)).min();
             let at = match (bot, task) {
-                (Some((at, id)), task) if task.as_ref().is_none_or(|task| at <= task.0) => {
+                (Some((undone, at, id)), task)
+                    if task.is_none_or(|task| (undone, at) <= (task.0, task.1)) =>
+                {
+                    let id = id.clone();
                     self.bots.remove(&id);
                     at
                 }
-                (_, Some((at, id))) => {
+                (_, Some((_, at, id))) => {
+                    let id = id.clone();
                     self.tasks.remove(&id);
                     at
                 }

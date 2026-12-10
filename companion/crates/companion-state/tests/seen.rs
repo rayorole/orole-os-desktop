@@ -6,13 +6,13 @@ use common::*;
 use companion_protocol::{
     DaemonEvent,
     agents::{Session, Status},
-    chat::{Message, MessageStatus, Role},
+    chat::{Bot, Message, MessageStatus, Role},
     settings::Setting,
 };
 use companion_state::{Mark, Seen, Snapshot, Store};
 use serde_json::{Value, json};
 
-fn restarted(store: &mut Store, bots: Vec<companion_protocol::chat::Bot>, tasks: Vec<Session>) -> Store {
+fn restarted(store: &mut Store, bots: Vec<Bot>, tasks: Vec<Session>) -> Store {
     let saved = store.save_seen().expect("something to save");
     assert_eq!(saved.key, "companion.seen");
     let mut next = Store::default();
@@ -363,7 +363,7 @@ fn a_fetched_list_keeps_the_order_of_messages() {
     let asked = Message { created_at: now(), ..message("b", 7, Role::User, "hi") };
     store.apply(said(asked), now());
     let last = store.bot("b").unwrap().last_message.clone();
-    let bots = Some(vec![companion_protocol::chat::Bot { last_message: last, ..bot("b") }]);
+    let bots = Some(vec![Bot { last_message: last, ..bot("b") }]);
     store.load(Snapshot { since: store.revision(), bots, ..Snapshot::default() }, now());
     // The clock was set back before the answer.
     store.apply(
@@ -371,4 +371,73 @@ fn a_fetched_list_keeps_the_order_of_messages() {
         now(),
     );
     assert_eq!(store.bot("b").unwrap().last_message.as_ref().unwrap().text, "hello");
+}
+
+#[test]
+fn answers_are_new_when_the_chat_was_cleared_while_the_link_was_down() {
+    let b = bot_target("b");
+    // The daemon numbers the messages from the start again.
+    let at = now() + 90_000;
+    let answer = |status| Message { status, created_at: at, ..message("b", 2, Role::Assistant, "later") };
+    let making = Bot { running: true, ..answered("b", at) };
+    for old in [MessageStatus::Complete, MessageStatus::Error] {
+        // The list comes while the answer is made.
+        let mut made = store(vec![bot("b")], vec![]);
+        made.apply(said(Message { status: old.clone(), ..message("b", 40, Role::Assistant, "old") }), now());
+        if old == MessageStatus::Complete {
+            made.look(&b, now());
+        }
+        made.link_lost();
+        let snapshot = all(&made, vec![making.clone()], vec![], vec![]);
+        made.load(snapshot, now());
+        made.apply(said(answer(MessageStatus::Complete)), now());
+        made.apply(run("b", false), now());
+        assert_eq!(mark(&made, &b), Mark::New);
+
+        // Or the answer ends before the list is there.
+        let mut ended = store(vec![bot("b")], vec![]);
+        ended.apply(said(Message { status: old, ..message("b", 40, Role::Assistant, "old") }), now());
+        ended.look(&b, now());
+        ended.link_lost();
+        let snapshot = all(&ended, vec![making.clone()], vec![], vec![]);
+        ended.apply(said(answer(MessageStatus::Running)), now());
+        ended.apply(said(answer(MessageStatus::Complete)), now());
+        ended.load(snapshot, now());
+        ended.apply(run("b", false), now());
+        assert_eq!(mark(&ended, &b), Mark::New);
+    }
+}
+
+#[test]
+fn an_undone_look_is_kept_when_there_are_too_many() {
+    let name = |n: i64| if n == 0 { "b".to_string() } else { format!("b{n}") };
+    let mut store = store((0..=501).map(|n| answered(&name(n), ms(9, 0) + n)).collect(), vec![]);
+    // One more than are kept: the look at the oldest is forgotten.
+    for n in 0..=500 {
+        store.look(&bot_target(&name(n)), now());
+    }
+    let full = store.save_seen().unwrap();
+    assert!(full.value["bots"].get("b").is_none());
+
+    let answer = Message { created_at: ms(9, 0), ..message("b", 2, Role::Assistant, "hello") };
+    let running = Message { status: MessageStatus::Running, ..answer.clone() };
+    store.apply(said(running.clone()), now());
+    let undone = store.save_seen().expect("the look was undone");
+    store.apply(said(running), now());
+    assert!(store.save_seen().is_none(), "it is undone once");
+    store.apply(said(answer), now());
+    store.apply(run("b", false), now());
+    assert_eq!(mark(&store, &bot_target("b")), Mark::New);
+
+    // Later looks do not push it out either, and saves that come back late settle.
+    store.look(&bot_target("b501"), now());
+    let last = store.save_seen().unwrap();
+    assert_eq!(last.value["bots"].as_object().unwrap().len(), 500);
+    for saved in [full, undone, last] {
+        store.apply(DaemonEvent::SettingsChanged(saved), now());
+    }
+    assert!(store.save_seen().is_none());
+    assert_eq!(mark(&store, &bot_target("b")), Mark::New);
+    store.look(&bot_target("b"), now());
+    assert!(sidebar(&store).bots.iter().all(|row| row.mark == Mark::None));
 }
