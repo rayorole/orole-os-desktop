@@ -8,7 +8,7 @@ use companion_protocol::{
     automations, chat, daemon, llm, notifications, policy, projects, sandbox, search, settings,
 };
 use serde::{Serialize, de::DeserializeOwned};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 type Pass = fn(Value) -> Value;
 
@@ -114,6 +114,41 @@ fn every_fixture_passes_through_its_type() {
         seen += 1;
     }
     assert!(seen > 30, "only {seen} fixtures found");
+}
+
+/// A type that keeps unknown fields passes the test above even when a field has the wrong name.
+#[test]
+fn every_kept_field_is_typed() {
+    fn samples<T: DeserializeOwned>(name: &str) -> Vec<(String, T)> {
+        entries(&read(&format!("../../fixtures/{name}.json")))
+            .map(|(key, sample)| (format!("{name}.{key}"), serde_json::from_value(sample.clone()).unwrap()))
+            .collect()
+    }
+    fn none(at: &str, extra: &Map<String, Value>) {
+        assert!(extra.is_empty(), "{at} has fields without a type: {extra:?}");
+    }
+    fn config(at: &str, config: &chat::BotConfig) {
+        none(&format!("{at}.config"), &config.extra);
+        config.tools.iter().for_each(|tool| none(&format!("{at}.config.tools"), &tool.extra));
+        config.memory.iter().for_each(|access| none(&format!("{at}.config.memory"), &access.extra));
+        none(&format!("{at}.config.limits"), &config.limits.extra);
+        none(&format!("{at}.config.tasks"), &config.tasks.extra);
+        none(&format!("{at}.config.jarvis"), &config.jarvis.extra);
+    }
+    for (at, bot) in samples::<chat::Bot>("chat.Bot") {
+        none(&at, &bot.extra);
+        config(&at, &bot.config);
+    }
+    let exported =
+        samples::<chat::BotExport>("chat.BotExport").into_iter().map(|(at, export)| (at, export.bot));
+    for (at, bot) in samples::<chat::BotInput>("chat.BotInput").into_iter().chain(exported) {
+        none(&at, &bot.extra);
+        config(&at, &bot.config);
+    }
+    for (at, agents) in samples::<settings::AgentSettings>("daemon.agentSettings") {
+        none(&at, &agents.extra);
+        none(&format!("{at}.botTasks"), &agents.bot_tasks.extra);
+    }
 }
 
 /// Types without a fixture of their own: `samples.json` was written once by encoding the Go types.
