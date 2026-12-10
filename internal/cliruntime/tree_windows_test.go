@@ -6,9 +6,11 @@ import (
 	"context"
 	"encoding/binary"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -136,4 +138,35 @@ func writeWindowedCopy(t *testing.T, from, to string) {
 	if err := os.WriteFile(to, raw, 0o700); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// A pid listed from the job can be reused by another program before it is stopped; that program must live on.
+func TestATreeLeavesAProgramOutsideItRunning(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	outsider := exec.Command(self, "-test.run=TestHelperWindowedProgramWaits")
+	outsider.Env = append(os.Environ(), windowedWaitEnv+"=1")
+	outsider.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	if err := outsider.Start(); err != nil {
+		t.Fatal(err)
+	}
+	h := openStarted(t, writtenPid(t, outsider.Process.Pid))
+	group := newTree()
+	defer group.close()
+
+	group.stopMember(uint32(outsider.Process.Pid))
+
+	if endsWithin(h, 500*time.Millisecond) {
+		t.Errorf("a program that is not in the tree was stopped")
+	}
+}
+
+// writtenPid writes a pid to a file for openStarted.
+func writtenPid(t *testing.T, pid int) string {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "outsider.pid")
+	writePid(t, file, pid)
+	return file
 }

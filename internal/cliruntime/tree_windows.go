@@ -54,7 +54,7 @@ func (t *tree) kill() {
 		for _, pid := range t.members() {
 			if !seen[pid] {
 				seen[pid], fresh = true, true
-				stopUnlessWindowed(pid)
+				t.stopMember(pid)
 			}
 		}
 		if !fresh {
@@ -81,15 +81,26 @@ func (t *tree) members() []uint32 {
 	return pids
 }
 
-func stopUnlessWindowed(pid uint32) {
+// stopMember stops a program of the tree unless it has a window.
+func (t *tree) stopMember(pid uint32) {
 	p, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_TERMINATE, false, pid)
 	if err != nil {
 		return
 	}
 	defer windows.CloseHandle(p)
-	if !windowed(p) {
-		_ = windows.TerminateProcess(p, 1)
+	// The pid may have ended and gone to another program since the job listed it.
+	if !inJob(p, t.h) || windowed(p) {
+		return
 	}
+	_ = windows.TerminateProcess(p, 1)
+}
+
+var procIsProcessInJob = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob")
+
+func inJob(p, job windows.Handle) bool {
+	var in int32
+	ok, _, _ := procIsProcessInJob.Call(uintptr(p), uintptr(job), uintptr(unsafe.Pointer(&in)))
+	return ok != 0 && in != 0
 }
 
 // windowed says whether the program is built as a windowed one (GUI subsystem), as browsers are.
