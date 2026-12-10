@@ -8,21 +8,26 @@ use gpui_kit::{
 
 use crate::{
     app::{App, AppEvent},
+    pages::Pages,
     platform,
-    title_bar::{Brand, CaptionButtons, DragStrip},
-    ui::{self, set_theme, theme},
+    requests::Requests,
+    sidebar::Sidebar,
+    title_bar::{CaptionButtons, DragStrip, over_strip},
+    ui::{self, Button, Icon, Toast, set_theme, theme},
 };
 
-const SIDEBAR: f32 = 240.;
-
-actions!(companion, [Back, ResetTheme]);
+actions!(companion, [Back, ResetTheme, Search, ToggleSidebar]);
 
 /// Call once, after `ui::init`.
 pub fn init(cx: &mut gpui_kit::App) {
     // Not on the window's view: that gets no keys while nothing has the focus.
     cx.on_action(|_: &Back, cx| App::get(cx).update(cx, App::back));
     cx.on_action(|_: &ResetTheme, cx| App::get(cx).update(cx, App::reset_theme));
-    cx.bind_keys([KeyBinding::new("alt-left", Back, None)]);
+    cx.on_action(|_: &ToggleSidebar, cx| {
+        App::get(cx).update(cx, |app, cx| app.change_ui(|ui| ui.sidebar_hidden = !ui.sidebar_hidden, cx));
+    });
+    cx.on_action(|_: &Search, cx| Toast::new("Search is not there yet.").show(cx));
+    cx.bind_keys([KeyBinding::new("alt-left", Back, None), KeyBinding::new("ctrl-b", ToggleSidebar, None)]);
     // By the place of the key: on a Belgian keyboard the 0 itself already needs Shift.
     let reset = KeyBinding::load("ctrl-shift-0", Box::new(ResetTheme), None, true, None, cx);
     cx.bind_keys(reset);
@@ -45,6 +50,9 @@ pub fn open(app: Entity<App>, cx: &mut gpui_kit::App) -> Task<Result<()>> {
 
 pub struct Shell {
     app: Entity<App>,
+    sidebar: Entity<Sidebar>,
+    requests: Entity<Requests>,
+    pages: Entity<Pages>,
     _follow: [Subscription; 3],
 }
 
@@ -52,10 +60,11 @@ impl Shell {
     pub fn new(app: Entity<App>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         platform::follow_windows(window, cx);
         let follow = [
-            cx.subscribe_in(&app, window, |this, _, event, window, cx| match event {
-                AppEvent::Ui => this.paint(window, cx),
-                AppEvent::Route => cx.notify(),
-                _ => {}
+            cx.subscribe_in(&app, window, |this, _, event, window, cx| {
+                if *event == AppEvent::Ui {
+                    this.paint(window, cx);
+                    cx.notify();
+                }
             }),
             cx.observe_window_appearance(window, |this, window, cx| this.paint(window, cx)),
             cx.observe_window_activation(window, |this, window, cx| {
@@ -63,7 +72,10 @@ impl Shell {
                 this.app.update(cx, |app, cx| app.set_in_front(in_front, cx));
             }),
         ];
-        let this = Self { app, _follow: follow };
+        let sidebar = cx.new(|cx| Sidebar::new(app.clone(), window, cx));
+        let requests = cx.new(|cx| Requests::new(app.clone(), cx));
+        let pages = cx.new(|cx| Pages::new(app.clone(), cx));
+        let this = Self { app, sidebar, requests, pages, _follow: follow };
         this.paint(window, cx);
         this
     }
@@ -78,20 +90,23 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let show = self.app.read(cx).ui().sidebar_hidden.then(|| {
+            let show = Button::icon("show-sidebar", Icon::Sidebar, "Show sidebar")
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleSidebar), cx));
+            over_strip(show).absolute().top(px(8.)).left(px(10.))
+        });
         let theme = theme(cx);
-        let sidebar = div()
+        let main = div()
             .relative()
-            .flex_none()
+            .flex_1()
+            .min_w_0()
+            .h_full()
             .flex()
             .flex_col()
-            .w(px(SIDEBAR))
-            .h_full()
-            .border_r_1()
-            .border_color(theme.border)
-            .bg(theme.sidebar)
             .child(DragStrip)
-            .child(Brand);
-        let main = div().relative().flex_1().min_w_0().h_full().child(DragStrip);
+            .child(div().flex_none().child(self.requests.clone()))
+            .child(div().flex_1().min_h_0().child(self.pages.clone()))
+            .children(show);
         div()
             .id("companion")
             .relative()
@@ -102,7 +117,7 @@ impl Render for Shell {
             .text_size(px(14.))
             .line_height(px(21.))
             .text_color(theme.foreground)
-            .child(sidebar)
+            .child(self.sidebar.clone())
             .child(main)
             .child(ui::layers(window, cx))
             .child(CaptionButtons)

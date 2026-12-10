@@ -15,14 +15,16 @@ pub fn focus_of(id: &ElementId, window: &mut Window, cx: &mut App) -> FocusHandl
 /// A ring around the control, when the keyboard put the focus there. The control must be `relative`.
 pub fn ring(focus: &FocusHandle, radius: Pixels, border: bool, window: &Window, cx: &App) -> Option<Div> {
     let shown = focus.is_focused(window) && window.last_input_was_keyboard();
+    shown.then(|| ring_around(radius, border, cx))
+}
+
+pub fn ring_around(radius: Pixels, border: bool, cx: &App) -> Div {
     // A child is placed inside the border of its parent.
     let out = px(if border { -4. } else { -3. });
-    shown.then(|| {
-        div()
-            .absolute()
-            .inset(out)
-            .border_2()
-            .border_color(theme(cx).focus)
-            .map(|ring| if radius > px(0.) { ring.rounded(radius + px(3.)) } else { ring })
-    })
+    div()
+        .absolute()
+        .inset(out)
+        .border_2()
+        .border_color(theme(cx).focus)
+        .map(|ring| if radius > px(0.) { ring.rounded(radius + px(3.)) } else { ring })
 }

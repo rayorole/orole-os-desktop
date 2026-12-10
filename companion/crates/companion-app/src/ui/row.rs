@@ -2,15 +2,24 @@
 
 use gpui_kit::{
     AnyElement, App, ClickEvent, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, Window, base::TestSupportExt,
-    div, prelude::FluentBuilder, px,
+    Pixels, Point, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, StyledText, Window,
+    base::TestSupportExt, div, prelude::FluentBuilder, px,
 };
 
-use super::{control, motion, theme, tooltip};
+use super::{control, motion, theme, tooltip, tooltip::tooltip_if_cut};
 
 pub const ROW_HEIGHT: Pixels = px(31.);
 
 type Click = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+type OpenMenu = Box<dyn Fn(&Point<Pixels>, &mut Window, &mut App)>;
+type Over = Box<dyn Fn(&bool, &mut Window, &mut App)>;
+
+/// A row of a list that has the focus itself.
+struct Listed {
+    ring: bool,
+    place: usize,
+    of: usize,
+}
 
 #[derive(IntoElement)]
 pub struct Row {
@@ -23,7 +32,11 @@ pub struct Row {
     selected: bool,
     strong: bool,
     bold: bool,
+    lit: bool,
+    listed: Option<Listed>,
     click: Option<Click>,
+    menu: Option<OpenMenu>,
+    over: Option<Over>,
 }
 
 impl Row {
@@ -38,7 +51,11 @@ impl Row {
             selected: false,
             strong: false,
             bold: false,
+            lit: false,
+            listed: None,
             click: None,
+            menu: None,
+            over: None,
         }
     }
 
@@ -83,6 +100,30 @@ impl Row {
         self
     }
 
+    /// As under the pointer, while its menu is open.
+    pub fn lit(mut self, lit: bool) -> Self {
+        self.lit = lit;
+        self
+    }
+
+    /// The list around it has the focus and takes the keys. `ring` is whether they are at this row, the one at `place`
+    /// (from 0) `of` so many.
+    pub fn listed(mut self, ring: bool, place: usize, of: usize) -> Self {
+        self.listed = Some(Listed { ring, place, of });
+        self
+    }
+
+    /// A right click, with its point.
+    pub fn on_menu(mut self, menu: impl Fn(&Point<Pixels>, &mut Window, &mut App) + 'static) -> Self {
+        self.menu = Some(Box::new(menu));
+        self
+    }
+
+    pub fn on_hover(mut self, over: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
+        self.over = Some(Box::new(over));
+        self
+    }
+
     pub fn on_click(mut self, click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
         self.click = Some(Box::new(click));
         self
@@ -91,20 +132,32 @@ impl Row {
 
 impl RenderOnce for Row {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let focus = control::focus_of(&self.id, window, cx);
+        let focus = self.listed.is_none().then(|| control::focus_of(&self.id, window, cx));
         let theme = theme(cx);
-        let ring = control::ring(&focus, theme.radius_small, false, window, cx);
+        let radius = theme.radius_small;
+        let ring = match (&focus, &self.listed) {
+            (Some(focus), _) => control::ring(focus, radius, false, window, cx),
+            (None, Some(Listed { ring: true, .. })) => Some(control::ring_around(radius, false, cx)),
+            _ => None,
+        };
         let (hover, down, text) = (theme.row_hover, theme.selected, theme.foreground);
-        let full = self.selected || self.strong || self.bold;
+        let full = self.selected || self.strong || self.bold || self.lit;
+        let name = StyledText::new(self.name.clone());
+        let cut = (self.hint.is_none() && !self.lit).then(|| (self.name.clone(), name.layout().clone()));
 
         div()
             .id(self.id)
             .test_support()
-            .role(Role::ListBoxOption)
-            .aria_label(self.name.clone())
+            .role(if focus.is_some() { Role::Button } else { Role::ListBoxOption })
+            .aria_label(self.name)
             .when_some(self.state, |row, state| row.aria_description(state))
             .aria_selected(self.selected)
-            .track_focus(&focus.tab_stop(true))
+            .when_some(focus, |row, focus| row.track_focus(&focus.tab_stop(true)))
+            .when_some(self.listed, |row, Listed { ring, place, of }| {
+                row.aria_position_in_set(place + 1)
+                    .aria_size_of_set(of)
+                    .when(ring, |row| row.aria_active_descendant())
+            })
             .relative()
             .flex()
             .items_center()
@@ -115,15 +168,25 @@ impl RenderOnce for Row {
             .rounded(theme.radius_small)
             .text_color(if full { theme.foreground } else { theme.muted })
             .when(self.bold, |row| row.font_weight(FontWeight::MEDIUM))
+            .when(self.lit && !self.selected, |row| row.bg(hover))
             .when(!self.selected, |row| row.hover(move |style| style.bg(hover).text_color(text)))
             .active(move |style| motion::press(style.bg(down)))
             .when_some(self.lead, |row, lead| {
                 row.child(div().flex_none().size(px(16.)).flex().items_center().justify_center().child(lead))
             })
-            .child(div().flex_1().min_w_0().truncate().child(self.name))
+            .child(div().flex_1().min_w_0().truncate().child(name))
             .when_some(self.trail, |row, trail| row.child(div().flex_none().child(trail)))
             .children(ring)
             .when_some(self.hint, tooltip)
+            .when_some(cut, |row, (name, text)| tooltip_if_cut(row, name, text))
+            .when_some(self.over, |row, over| row.on_hover(over))
+            .when_some(self.menu, |row, menu| {
+                row.on_aux_click(move |event, window, cx| {
+                    if event.is_right_click() {
+                        menu(&event.position(), window, cx);
+                    }
+                })
+            })
             .when_some(self.click, |row, click| row.on_click(click))
     }
 }

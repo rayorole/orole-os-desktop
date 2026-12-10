@@ -1,12 +1,15 @@
 //! The top of the window, which Companion draws itself.
 
 use gpui_kit::{
-    App, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce, Role,
+    App, Div, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce, Role,
     SharedString, StatefulInteractiveElement, Styled, Window, WindowControlArea, base::TestSupportExt, div,
     px, svg,
 };
 
-use crate::ui::{Logo, theme};
+use crate::{
+    shell::Search,
+    ui::{Button, Icon, Logo, theme},
+};
 
 /// `platform` finds the buttons by these sizes too.
 pub const BUTTON_WIDTH: f32 = 42.;
@@ -25,7 +28,12 @@ impl RenderOnce for DragStrip {
     }
 }
 
-/// The companion and its name, at the top of the sidebar.
+/// Put a control that lies over a [`DragStrip`] in this: a press there would drag the window.
+pub fn over_strip(control: impl IntoElement) -> Div {
+    div().flex_none().occlude().child(control)
+}
+
+/// The companion, its name and Search, at the top of the sidebar.
 #[derive(IntoElement)]
 pub struct Brand;
 
@@ -36,11 +44,17 @@ impl RenderOnce for Brand {
             .items_center()
             .gap(px(9.))
             .h(px(48.))
+            .flex_none()
             .pl(px(15.))
+            .pr(px(8.))
             .text_size(px(14.5))
             .font_weight(FontWeight::MEDIUM)
             .child(Logo(px(20.)))
-            .child("Companion")
+            .child(div().flex_1().child("Companion"))
+            .child(over_strip(
+                Button::icon("search", Icon::Search, "Search")
+                    .on_click(|_, window, cx| window.dispatch_action(Box::new(Search), cx)),
+            ))
     }
 }
 

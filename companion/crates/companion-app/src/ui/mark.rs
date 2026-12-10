@@ -1,5 +1,6 @@
 //! What a bot or a task is doing, as a small mark. Always say it in words too.
 
+use gpui_kit::base::TestSupportExt;
 use gpui_kit::{
     App, AppContext, Context, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, Render,
     RenderOnce, Role, StatefulInteractiveElement, Styled, Transformation, Window, div, percentage, point, px,
@@ -15,14 +16,16 @@ pub enum State {
     Writing,
     /// For the owner.
     Waiting,
+    /// Not looked at yet.
+    Failed,
     /// Done, and not looked at yet.
     New,
     Idle,
 }
 
 impl State {
-    pub const ALL: [Self; 6] =
-        [Self::Thinking, Self::Running, Self::Writing, Self::Waiting, Self::New, Self::Idle];
+    pub const ALL: [Self; 7] =
+        [Self::Thinking, Self::Running, Self::Writing, Self::Waiting, Self::Failed, Self::New, Self::Idle];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -30,6 +33,7 @@ impl State {
             Self::Running => "Running",
             Self::Writing => "Writing",
             Self::Waiting => "Needs you",
+            Self::Failed => "Failed",
             Self::New => "New",
             Self::Idle => "Idle",
         }
@@ -122,6 +126,7 @@ impl Render for Moving {
         let dot = |size, color| circle(size, 1., color);
         let mark = div()
             .id("mark")
+            .test_support()
             .role(Role::Image)
             .aria_label(self.state.name())
             .relative()
@@ -151,7 +156,7 @@ impl Render for Moving {
                 let left = px(index as f32 * 6.);
                 dot(4., theme.brand).absolute().left(left).top(px(6.)).with_transformation(shape)
             })),
-            State::Waiting => mark.child(dot(8., theme.attention)),
+            State::Waiting | State::Failed => mark.child(dot(8., theme.attention)),
             State::New => mark.child(dot(7., theme.brand)),
             State::Idle => mark.child(dot(5., theme.input)),
         }

@@ -1,7 +1,7 @@
 use gpui_kit::{
     AnyElement, App, ClickEvent, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, StyledText,
-    Window,
+    MouseButton, ParentElement, Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled,
+    StyledText, Window,
     base::{A11yDisabledExt, TestSupportExt},
     div,
     prelude::FluentBuilder,
@@ -42,6 +42,7 @@ pub struct Button {
     icon: Option<Icon>,
     opens: Option<bool>,
     small: bool,
+    in_row: bool,
     disabled: bool,
     hint: Option<SharedString>,
     focus: Option<FocusHandle>,
@@ -58,6 +59,7 @@ impl Button {
             icon: None,
             opens: None,
             small: false,
+            in_row: false,
             disabled: false,
             hint: None,
             focus: None,
@@ -116,6 +118,12 @@ impl Button {
         self
     }
 
+    /// Inside a row that keeps its own hover. The keyboard does the same from the row, not from here.
+    pub fn in_row(mut self) -> Self {
+        self.in_row = true;
+        self
+    }
+
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -138,7 +146,7 @@ impl Button {
     }
 
     /// Says whether what this button opens is open now.
-    pub(super) fn opens(mut self, open: bool) -> Self {
+    pub fn opens(mut self, open: bool) -> Self {
         self.opens = Some(open);
         self
     }
@@ -239,8 +247,13 @@ impl RenderOnce for Button {
                 button.font_weight(FontWeight::MEDIUM)
             })
             .whitespace_nowrap()
-            // The window is dragged by what lies under it.
-            .block_mouse_except_scroll()
+            .map(|button| {
+                if self.in_row {
+                    return button.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+                }
+                // What lies under it is not hovered or pressed too.
+                button.block_mouse_except_scroll()
+            })
             .children(self.lead)
             .children(self.icon.map(|shape| picture(shape, icon_size)))
             .when(!only_icon, |button| button.child(div().min_w_0().truncate().child(text)))
@@ -253,7 +266,7 @@ impl RenderOnce for Button {
                     return button.opacity(DISABLED);
                 }
                 button
-                    .track_focus(&focus.tab_stop(true))
+                    .when(!self.in_row, |button| button.track_focus(&focus.tab_stop(true)))
                     .hover(|style| style.bg(over.0).text_color(over.1))
                     .active(|style| motion::press(style.bg(down).text_color(over.1)))
                     .when_some(self.click, |button, click| button.on_click(click))

@@ -2,9 +2,10 @@
 
 mod button;
 mod choice;
-mod control;
+pub(crate) mod control;
 mod dialog;
 mod field;
+mod head;
 mod icon;
 mod logo;
 mod mark;
@@ -15,6 +16,7 @@ mod row;
 mod shape;
 mod switch;
 mod theme;
+mod tick;
 mod toast;
 mod tooltip;
 
@@ -22,15 +24,17 @@ pub use button::Button;
 pub use choice::Choice;
 pub use dialog::Dialog;
 pub use field::Field;
+pub use head::Head;
 pub use icon::{Icon, icon};
 pub use logo::Logo;
 pub use mark::{Mark, State};
-pub use menu::{Menu, MenuItem};
+pub use menu::{Menu, MenuItem, Popup};
 pub use message_box::{Draft, DraftEvent, MessageBox};
 pub use row::{Glide, ROW_HEIGHT, Row};
 pub use shape::BotShape;
 pub use switch::Switch;
 pub use theme::{Mode, UiTheme, set_theme, theme};
+pub use tick::Tick;
 pub use toast::Toast;
 pub use tooltip::tooltip;
 

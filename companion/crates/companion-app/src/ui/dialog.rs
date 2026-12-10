@@ -1,6 +1,6 @@
-//! One question over the app. The focus stays inside, and Escape or a click beside it is a no.
+//! One question over the app. The focus stays inside, and Escape or a click beside it closes it without an answer.
 
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Entity, FocusHandle, FontWeight, Global, InteractiveElement,
@@ -12,10 +12,10 @@ use gpui_kit::{
     px,
 };
 
-use super::{Button, motion, theme};
+use super::{Button, Tick, motion, theme};
 use crate::title_bar::DragStrip;
 
-type Yes = Rc<dyn Fn(&mut Window, &mut App)>;
+type Act = Rc<dyn Fn(&mut Window, &mut App)>;
 
 #[derive(Clone)]
 pub struct Dialog {
@@ -24,7 +24,16 @@ pub struct Dialog {
     yes: SharedString,
     no: SharedString,
     risk: bool,
-    on_yes: Yes,
+    extra: Option<Extra>,
+    on_yes: Act,
+    on_no: Option<Act>,
+}
+
+#[derive(Clone)]
+struct Extra {
+    name: SharedString,
+    detail: SharedString,
+    on: Rc<Cell<bool>>,
 }
 
 impl Dialog {
@@ -41,7 +50,9 @@ impl Dialog {
             yes: yes.into(),
             no: "Cancel".into(),
             risk: false,
+            extra: None,
             on_yes: Rc::new(on_yes),
+            on_no: None,
         }
     }
 
@@ -54,6 +65,23 @@ impl Dialog {
     /// Other words than "Cancel".
     pub fn no(mut self, no: impl Into<SharedString>) -> Self {
         self.no = no.into();
+        self
+    }
+
+    /// Runs when that button is pressed, not when the question is only closed.
+    pub fn on_no(mut self, on_no: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_no = Some(Rc::new(on_no));
+        self
+    }
+
+    /// Something more that can be done with the yes. Read `on` when that comes.
+    pub fn extra(
+        mut self,
+        name: impl Into<SharedString>,
+        detail: impl Into<SharedString>,
+        on: Rc<Cell<bool>>,
+    ) -> Self {
+        self.extra = Some(Extra { name: name.into(), detail: detail.into(), on });
         self
     }
 
@@ -98,17 +126,30 @@ pub(super) struct Dialogs {
 }
 
 impl Dialogs {
-    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Dialog> {
-        let dialog = self.dialog.take()?;
+    /// Whether it was still open.
+    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.dialog.take().is_none() {
+            return false;
+        }
         match self.before.take() {
             Some(before) => before.focus(window, cx),
             None => window.blur(cx),
         }
         cx.notify();
-        Some(dialog)
+        true
+    }
+
+    /// Closes it and then does `act`, outside this update, so that it may ask the next question.
+    fn answer(&mut self, act: Option<Act>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.close(window, cx)
+            && let Some(act) = act
+        {
+            window.defer(cx, move |window, cx| act(window, cx));
+        }
     }
 
     fn panel(&self, dialog: &Dialog, cx: &mut Context<Self>) -> AnyElement {
+        let (on_yes, on_no) = (dialog.on_yes.clone(), dialog.on_no.clone());
         let yes = if dialog.risk { Button::risk } else { Button::main };
         let buttons = div()
             .flex()
@@ -118,14 +159,19 @@ impl Dialogs {
             .child(
                 Button::plain("no", dialog.no.clone())
                     .track_focus(&self.cancel)
-                    .on_click(cx.listener(|this, _, window, cx| drop(this.close(window, cx)))),
+                    .on_click(cx.listener(move |this, _, window, cx| this.answer(on_no.clone(), window, cx))),
             )
-            .child(yes("yes", dialog.yes.clone()).on_click(cx.listener(|this, _, window, cx| {
-                if let Some(dialog) = this.close(window, cx) {
-                    // Outside this update, so that it may ask the next question.
-                    window.defer(cx, move |window, cx| (dialog.on_yes)(window, cx));
-                }
-            })));
+            .child(yes("yes", dialog.yes.clone()).on_click(
+                cx.listener(move |this, _, window, cx| this.answer(Some(on_yes.clone()), window, cx)),
+            ));
+        let this = cx.entity();
+        let extra = dialog.extra.clone().map(|Extra { name, detail, on }| {
+            let tick = Tick::new("extra", name, on.get(), move |now, _, cx| {
+                on.set(now);
+                this.update(cx, |_, cx| cx.notify());
+            });
+            div().mt(px(14.)).child(tick.detail(detail))
+        });
         let theme = theme(cx);
         let panel = div()
             .id("dialog")
@@ -149,7 +195,16 @@ impl Dialogs {
                     .font_weight(FontWeight::MEDIUM)
                     .child(dialog.title.clone()),
             )
-            .child(div().mt(px(6.)).text_color(theme.muted).child(dialog.text.clone()))
+            .child(
+                div()
+                    .id("text")
+                    .mt(px(6.))
+                    .max_h(px(320.))
+                    .overflow_y_scroll()
+                    .text_color(theme.muted)
+                    .child(dialog.text.clone()),
+            )
+            .children(extra)
             .child(buttons);
         motion::arrive(panel, "open", true).into_any_element()
     }
@@ -165,7 +220,7 @@ impl Render for Dialogs {
             .inset_0()
             .occlude()
             .bg(theme(cx).veil)
-            .on_click(cx.listener(|this, _, window, cx| drop(this.close(window, cx))));
+            .on_click(cx.listener(|this, _, window, cx| this.answer(None, window, cx)));
         div()
             .absolute()
             .inset_0()
@@ -175,7 +230,7 @@ impl Render for Dialogs {
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
                     cx.stop_propagation();
-                    this.close(window, cx);
+                    this.answer(None, window, cx);
                 }
             }))
             .child(veil)

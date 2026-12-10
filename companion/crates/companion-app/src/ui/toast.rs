@@ -11,7 +11,7 @@ use gpui_kit::{
 use super::{control, motion, theme};
 
 const SHORT: Duration = Duration::from_millis(2600);
-const WITH_ACTION: Duration = Duration::from_secs(6);
+const LONG: Duration = Duration::from_secs(6);
 const LEAVE: Duration = Duration::from_millis(320);
 
 type Act = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -19,12 +19,28 @@ type Act = Rc<dyn Fn(&mut Window, &mut App)>;
 #[derive(Clone)]
 pub struct Toast {
     text: SharedString,
+    long: bool,
     action: Option<(SharedString, Act)>,
 }
 
 impl Toast {
     pub fn new(text: impl Into<SharedString>) -> Self {
-        Self { text: text.into(), action: None }
+        Self { text: text.into(), long: false, action: None }
+    }
+
+    /// What went wrong, and why. It stays long enough to be read.
+    pub fn problem(text: impl Into<SharedString>) -> Self {
+        Self { long: true, ..Self::new(text) }
+    }
+
+    /// Says what went wrong, if something did.
+    pub fn if_failed(done: Task<Result<(), String>>, cx: &mut App) {
+        cx.spawn(async move |cx| {
+            if let Err(problem) = done.await {
+                cx.update(|cx| Self::problem(problem).show(cx));
+            }
+        })
+        .detach();
     }
 
     /// Such as "Undo". The toast then stays longer.
@@ -76,7 +92,7 @@ pub(super) struct Toasts {
 impl Toasts {
     fn wait(&mut self, cx: &mut Context<Self>) {
         let Some(toast) = self.toast.as_ref().filter(|_| !self.held) else { return };
-        let time = if toast.action.is_some() { WITH_ACTION } else { SHORT };
+        let time = if toast.long || toast.action.is_some() { LONG } else { SHORT };
         self.leave = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(time).await;
             let _ = this.update(cx, Self::hide);
@@ -99,7 +115,7 @@ impl Toasts {
 
 impl Render for Toasts {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(Toast { text, action }) = self.toast.clone() else { return div().into_any_element() };
+        let Some(Toast { text, action, .. }) = self.toast.clone() else { return div().into_any_element() };
         let undo = control::focus_of(&"toast-action".into(), window, cx);
         let ring = control::ring(&undo, px(3.), false, window, cx);
         let theme = theme(cx);

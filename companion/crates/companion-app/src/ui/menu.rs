@@ -3,7 +3,7 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::{
-    Anchor, AnyElement, App, Bounds, ElementId, Entity, FocusHandle, FontWeight, InteractiveElement,
+    Anchor, AnyElement, App, Bounds, Context, ElementId, Entity, FocusHandle, FontWeight, InteractiveElement,
     IntoElement, KeyDownEvent, ParentElement, Pixels, RenderOnce, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement, Styled, Subscription, Toggled, Window, anchored,
     base::{A11yDisabledExt, TestSupportExt},
@@ -87,19 +87,79 @@ impl Menu {
     }
 }
 
-struct Open {
+/// The list of a menu: open or not, and where. Use it without a [`Menu`] for a right click.
+pub struct Popup {
     open: bool,
     /// The item the arrow keys or the pointer are at: its place and its name, as the list can change meanwhile.
     at: Option<(usize, SharedString)>,
-    button: FocusHandle,
+    /// What gets the focus back.
+    from: FocusHandle,
     list: FocusHandle,
     scroll: ScrollHandle,
-    /// Where the button was drawn last.
+    /// What it opens beside: a button, or the point of a click.
     place: Rc<Cell<Bounds<Pixels>>>,
     _blur: Subscription,
 }
 
-fn set(state: &Entity<Open>, open: bool, window: &mut Window, cx: &mut App) {
+impl Popup {
+    /// `from` gets the focus when it closes.
+    pub fn new(from: FocusHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let list = cx.focus_handle();
+        let blur = cx.on_blur(&list, window, |this, window, cx| {
+            // A press on the button is followed by the click that closes it.
+            if !this.from.is_focused(window) {
+                let this = cx.entity();
+                window.defer(cx, move |window, cx| set(&this, false, window, cx));
+            }
+        });
+        Self {
+            open: false,
+            at: None,
+            from,
+            list,
+            scroll: ScrollHandle::new(),
+            place: Rc::default(),
+            _blur: blur,
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    /// Opens it beside `place`, or closes it when it is open there.
+    pub fn toggle(this: &Entity<Self>, place: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+        let (open, before) = (this.read(cx).open, this.read(cx).place.replace(place));
+        set(this, !open || before != place, window, cx);
+    }
+
+    /// Draw it in the view that keeps it, and observe it there. `items` is asked for while it is open.
+    pub fn draw(
+        this: &Entity<Self>,
+        width: Pixels,
+        items: impl FnOnce(&mut Window, &mut App) -> Vec<MenuItem>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<AnyElement> {
+        let open = this.read(cx).open;
+        give_back(this, window, cx);
+        open.then(|| {
+            let items = items(window, cx);
+            panel(this, items, width, window, cx)
+        })
+    }
+}
+
+/// A dialog that closed the menu gives the focus back to a list that is gone.
+fn give_back(state: &Entity<Popup>, window: &mut Window, cx: &mut App) {
+    let Popup { open, list, from, .. } = state.read(cx);
+    if !open && list.is_focused(window) {
+        let from = from.clone();
+        window.defer(cx, move |window, cx| from.focus(window, cx));
+    }
+}
+
+fn set(state: &Entity<Popup>, open: bool, window: &mut Window, cx: &mut App) {
     state.update(cx, |state, cx| {
         if state.open == open {
             return;
@@ -110,7 +170,7 @@ fn set(state: &Entity<Open>, open: bool, window: &mut Window, cx: &mut App) {
         if open {
             state.list.clone().focus(window, cx);
         } else if state.list.is_focused(window) {
-            state.button.clone().focus(window, cx);
+            state.from.clone().focus(window, cx);
         }
     });
 }
@@ -133,33 +193,14 @@ fn step(off: &[bool], from: Option<usize>, down: bool) -> Option<usize> {
 impl RenderOnce for Menu {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(self.id.clone(), cx, |window, cx| {
-            let list = cx.focus_handle();
-            let blur = cx.on_blur(&list, window, |this: &mut Open, window, cx| {
-                // A press on the button is followed by the click that closes it.
-                if !this.button.is_focused(window) {
-                    let this = cx.entity();
-                    window.defer(cx, move |window, cx| set(&this, false, window, cx));
-                }
-            });
-            Open {
-                open: false,
-                at: None,
-                button: cx.focus_handle(),
-                list,
-                scroll: ScrollHandle::new(),
-                place: Rc::default(),
-                _blur: blur,
-            }
+            let button = cx.focus_handle();
+            Popup::new(button, window, cx)
         });
-        let (open, button, list, place) = {
+        let (open, button, place) = {
             let state = state.read(cx);
-            (state.open, state.button.clone(), state.list.clone(), state.place.clone())
+            (state.open, state.from.clone(), state.place.clone())
         };
-        // A dialog that closed the menu gives the focus back to a list that is gone.
-        if !open && list.is_focused(window) {
-            let button = button.clone();
-            window.defer(cx, move |window, cx| button.focus(window, cx));
-        }
+        give_back(&state, window, cx);
         let shrinks = self.button.shrinks();
         let panel = open.then(|| panel(&state, (self.items)(window, cx), self.width, window, cx));
         let button = self.button.track_focus(&button).opens(open).on_click(move |_, window, cx| {
@@ -177,13 +218,13 @@ impl RenderOnce for Menu {
 }
 
 fn panel(
-    state: &Entity<Open>,
+    state: &Entity<Popup>,
     items: Vec<MenuItem>,
     width: Pixels,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let Open { at, list, scroll, place, .. } = state.read(cx);
+    let Popup { at, list, scroll, place, .. } = state.read(cx);
     let names: Vec<SharedString> = items.iter().map(|item| item.name.clone()).collect();
     let at = at.as_ref().and_then(|at| find(&names, at));
     let (list, scroll, place) = (list.clone(), scroll.clone(), place.get());
@@ -266,17 +307,19 @@ fn panel(
         .text_size(px(14.))
         .text_color(theme.foreground)
         .children(rows);
+    // Right at the point of a click, a little below a button.
+    let gap = if place.size.height > px(0.) { px(6.) } else { px(0.) };
     let placed = anchored()
         .attach(place, Anchor::BottomLeft)
         .anchor(Anchor::TopLeft)
-        .offset(point(px(0.), px(6.)))
+        .offset(point(px(0.), gap))
         .snap_to_window_with_margin(edge)
         .child(motion::rise(list, "open"));
     deferred(placed).with_priority(1).into_any_element()
 }
 
 fn row(
-    state: &Entity<Open>,
+    state: &Entity<Popup>,
     index: usize,
     count: usize,
     at: Option<usize>,

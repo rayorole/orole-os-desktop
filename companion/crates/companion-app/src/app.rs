@@ -1,6 +1,8 @@
 //! The state of the app and where the owner is in it. Only this calls the daemon.
 
 mod lists;
+mod requests;
+mod rows;
 mod ui_settings;
 
 use std::{
@@ -16,6 +18,8 @@ use companion_state::{Changes, Store, Tab, Target};
 use gpui_kit::{AppContext, Context, Entity, EventEmitter, Global, Task};
 use serde_json::Value;
 
+pub use requests::Request;
+pub use rows::Done;
 pub use ui_settings::UiSettings;
 
 /// After each batch of events the window gets time to draw.
@@ -37,6 +41,14 @@ pub enum Route {
     Page(Page),
 }
 
+/// What Home starts when it opens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Start {
+    #[default]
+    Bot,
+    Task,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Automations,
@@ -50,7 +62,7 @@ pub enum AppEvent {
     Data(Changes),
     Route,
     Link,
-    /// The chosen theme, or light and dark.
+    /// The chosen theme, light and dark, or the sidebar.
     Ui,
 }
 
@@ -63,6 +75,7 @@ pub struct App {
     loading: Changes,
     loaded: Changes,
     route: Route,
+    start: Start,
     places: Vec<Route>,
     in_front: bool,
     ui: UiSettings,
@@ -85,7 +98,7 @@ struct TheApp(Entity<App>);
 
 impl Global for TheApp {}
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_millis() as i64)
 }
 
@@ -131,6 +144,7 @@ impl App {
             loading: Changes::empty(),
             loaded: Changes::empty(),
             route: Route::default(),
+            start: Start::default(),
             places: vec![],
             in_front: false,
             ui: UiSettings::default(),
@@ -161,6 +175,11 @@ impl App {
         &self.route
     }
 
+    /// What was asked for with [`App::go_home`].
+    pub fn start(&self) -> Start {
+        self.start
+    }
+
     pub fn ui(&self) -> &UiSettings {
         &self.ui
     }
@@ -184,6 +203,15 @@ impl App {
             self.places.remove(0);
         }
         self.arrived(cx);
+    }
+
+    pub fn go_home(&mut self, start: Start, cx: &mut Context<Self>) {
+        let other = std::mem::replace(&mut self.start, start) != start;
+        if self.route != Route::Home {
+            self.go(Route::Home, cx);
+        } else if other {
+            cx.emit(AppEvent::Route);
+        }
     }
 
     pub fn back(&mut self, cx: &mut Context<Self>) {

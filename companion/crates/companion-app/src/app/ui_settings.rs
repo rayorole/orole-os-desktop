@@ -1,30 +1,47 @@
 //! The setting `companion.ui`.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
 use crate::ui::Mode;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct UiSettings {
     /// The name of a ready theme.
     pub theme: String,
     /// `light`, `dark`, or `windows`. See [`Self::mode`].
     mode: String,
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "Option::is_none")]
+    sidebar_width: Option<u16>,
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "std::ops::Not::not")]
+    pub sidebar_hidden: bool,
     /// Written by a newer version.
     #[serde(flatten)]
     other: Map<String, Value>,
 }
 
+/// One value that cannot be read does not spoil the others.
+fn or_default<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(from: D) -> Result<T, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(from)?).unwrap_or_default())
+}
+
 impl Default for UiSettings {
     fn default() -> Self {
-        Self { theme: "Companion".into(), mode: "windows".into(), other: Map::new() }
+        Self {
+            theme: "Companion".into(),
+            mode: "windows".into(),
+            sidebar_width: None,
+            sidebar_hidden: false,
+            other: Map::new(),
+        }
     }
 }
 
 impl UiSettings {
     pub const KEY: &str = "companion.ui";
+    /// How wide the sidebar is at first.
+    pub const SIDEBAR: f32 = 240.;
 
     /// Anything that cannot be read is the default.
     pub fn read(value: Option<&Value>) -> Self {
@@ -37,6 +54,21 @@ impl UiSettings {
             "dark" => Mode::Dark,
             _ => Mode::Windows,
         }
+    }
+
+    /// The smallest window still has room for a page beside the widest sidebar.
+    pub fn fit_sidebar(width: f32) -> f32 {
+        width.round().clamp(200., 400.)
+    }
+
+    /// In pixels.
+    pub fn sidebar_width(&self) -> f32 {
+        Self::fit_sidebar(self.sidebar_width.map_or(Self::SIDEBAR, f32::from))
+    }
+
+    pub fn set_sidebar_width(&mut self, width: f32) {
+        let width = Self::fit_sidebar(width);
+        self.sidebar_width = (width != Self::SIDEBAR).then_some(width as u16);
     }
 
     /// The Companion theme when the name is not known.

@@ -2,7 +2,10 @@
 
 pub mod app;
 pub mod assets;
+pub mod pages;
 pub mod platform;
+pub mod requests;
 pub mod shell;
+pub mod sidebar;
 pub mod title_bar;
 pub mod ui;

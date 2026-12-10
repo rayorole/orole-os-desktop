@@ -44,6 +44,8 @@ icons! {
     Folder r#"<path d="M2 4.4c0-.7.5-1.2 1.2-1.2h2.5l1.4 1.5h5.7c.7 0 1.2.5 1.2 1.2v5.7c0 .7-.5 1.2-1.2 1.2H3.2c-.7 0-1.2-.5-1.2-1.2z"/>"#,
     Close r#"<path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/>"#,
     File r#"<path d="M4 2.5h5L12.5 6v7.5H4zM9 2.5V6h3.5"/>"#,
+    More r##"<g fill="#000" stroke="none"><circle cx="3.4" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.6" cy="8" r="1.2"/></g>"##,
+    Sidebar r#"<rect x="2" y="3" width="12" height="10" rx="1.6"/><path d="M6.4 3v10"/>"#,
     Shield r#"<path d="M8 1.9l5 1.8v3.6c0 3-2 5.5-5 6.8-3-1.3-5-3.8-5-6.8V3.7z"/>"#,
 }
 
