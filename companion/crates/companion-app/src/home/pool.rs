@@ -163,9 +163,13 @@ impl Pool {
         self.rise.at = 1.;
     }
 
-    /// It stops where it is, but never with its eyes closed.
+    /// It stops, but never with its eyes closed, half risen or in the air:
+    /// a window that is not in front shows where it was going.
     pub fn pause(&mut self) {
         self.open = 1.;
+        self.rise = Spring { at: self.goal, speed: 0. };
+        self.hop = Spring::default();
+        self.splash = None;
     }
 
     pub fn dive(&mut self) {
@@ -332,6 +336,19 @@ mod tests {
         pool.come_up();
         after(&mut pool, 2.);
         assert!(is_up(&pool));
+    }
+
+    #[test]
+    fn a_window_that_opens_behind_others_shows_it_where_it_is_going() {
+        let mut pool = Pool::default();
+        pool.pause();
+        assert!(is_up(&pool), "not in front from the start: it is simply there");
+        pool.click(AT.middle(), AT.rest(), &AT);
+        after(&mut pool, 0.1);
+        pool.dive();
+        pool.pause();
+        assert!(!is_up(&pool), "a dive that is paused ends under the water");
+        assert_eq!(pool.hop.at, 0., "never frozen in the air");
     }
 
     #[test]
