@@ -255,7 +255,8 @@ impl Home {
             };
             let add = MenuItem::new("Add a folder", change(&home, Self::pick_folder))
                 .lead(icon(Icon::Plus).text_color(color))
-                .checked(false);
+                .checked(false)
+                .fixed();
             projects.iter().map(item).chain([add]).collect()
         })
         .width(px(230.))

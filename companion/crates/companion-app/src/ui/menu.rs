@@ -4,21 +4,23 @@ use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::{
     Anchor, AnyElement, App, Bounds, Context, ElementId, Entity, FocusHandle, FontWeight, InteractiveElement,
-    IntoElement, KeyDownEvent, ParentElement, Pixels, RenderOnce, Role, ScrollHandle, SharedString,
-    StatefulInteractiveElement, Styled, Subscription, Toggled, Window, anchored,
+    IntoElement, KeyDownEvent, ParentElement, Pixels, Point, RenderOnce, Role, ScrollHandle, SharedString,
+    Size, StatefulInteractiveElement, Styled, Subscription, Toggled, Window, anchored,
     base::{A11yDisabledExt, TestSupportExt},
-    canvas, deferred, div, point,
+    canvas,
+    component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode, ScrollbarThumbStyle},
+    deferred, div, point,
     prelude::FluentBuilder,
     px,
 };
 
-use super::{Button, Icon, control::DISABLED, icon, motion, theme, tooltip::tooltip_aside};
+use super::{Button, Edge, Icon, control::DISABLED, cut, icon, motion, theme, tooltip::tooltip_aside};
 use crate::title_bar;
 
 /// Between the edge of the window and a menu.
 const EDGE: Pixels = px(8.);
-/// A menu that has this much room below its button scrolls there. With less, it may open above it.
-const ENOUGH: Pixels = px(160.);
+/// Between the items and the edge of their menu. The scrollbar fits in it.
+const PAD: Pixels = px(5.);
 
 type Select = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -29,6 +31,7 @@ pub struct MenuItem {
     lead: Option<AnyElement>,
     checked: Option<bool>,
     disabled: Option<SharedString>,
+    fixed: bool,
     select: Select,
 }
 
@@ -41,6 +44,7 @@ impl MenuItem {
             lead: None,
             checked: None,
             disabled: None,
+            fixed: false,
             select: Rc::new(select),
         }
     }
@@ -71,6 +75,12 @@ impl MenuItem {
     /// With the reason, shown on hover.
     pub fn disabled(mut self, why: impl Into<SharedString>) -> Self {
         self.disabled = Some(why.into());
+        self
+    }
+
+    /// Stays in view below the others when those scroll. Only for the last items.
+    pub fn fixed(mut self) -> Self {
+        self.fixed = true;
         self
     }
 }
@@ -261,6 +271,35 @@ impl RenderOnce for Menu {
     }
 }
 
+/// The scrollbar of a menu stands beside the items and keeps off the round corners.
+#[derive(Clone)]
+struct Beside {
+    scroll: ScrollHandle,
+    corner: Pixels,
+}
+
+impl ScrollbarHandle for Beside {
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        let items = self.scroll.bounds();
+        Bounds::from_corners(
+            items.origin + point(px(0.), self.corner),
+            items.bottom_right() + point(PAD, -self.corner),
+        )
+    }
+
+    fn offset(&self) -> Point<Pixels> {
+        self.scroll.offset()
+    }
+
+    fn set_offset(&self, offset: Point<Pixels>) {
+        self.scroll.set_offset(offset);
+    }
+
+    fn content_size(&self) -> Size<Pixels> {
+        self.viewport_bounds().size + self.scroll.max_offset().into()
+    }
+}
+
 fn panel(
     state: &Entity<Popup>,
     items: Vec<MenuItem>,
@@ -271,7 +310,7 @@ fn panel(
 ) -> AnyElement {
     let Popup { at, list, scroll, place, fresh, .. } = state.read(cx);
     if fresh.take()
-        && let Some(chosen) = items.iter().position(|item| item.checked == Some(true))
+        && let Some(chosen) = items.iter().position(|item| item.checked == Some(true) && !item.fixed)
     {
         scroll.scroll_to_item(chosen);
     }
@@ -281,6 +320,7 @@ fn panel(
     let off: Vec<bool> = items.iter().map(|item| item.disabled.is_some()).collect();
     let selects: Vec<Select> = items.iter().map(|item| item.select.clone()).collect();
     let count = items.len();
+    let moving = items.iter().position(|item| item.fixed).unwrap_or(count);
 
     let on_key = {
         let (state, scroll) = (state.clone(), scroll.clone());
@@ -311,7 +351,9 @@ fn panel(
             };
             cx.stop_propagation();
             if let Some(to) = to {
-                scroll.scroll_to_item(to);
+                if to < moving {
+                    scroll.scroll_to_item(to);
+                }
                 state.update(cx, |state, cx| {
                     state.at = Some((to, names[to].clone()));
                     cx.notify();
@@ -333,7 +375,7 @@ fn panel(
         tight: items.iter().any(|item| item.group.is_some()),
     };
     let mut group = None;
-    let rows: Vec<_> = items
+    let mut rows: Vec<_> = items
         .into_iter()
         .enumerate()
         .map(|(index, item)| {
@@ -346,18 +388,49 @@ fn panel(
                 .child(row(state, index, count, at, item, look, cx))
         })
         .collect();
+    let fixed = rows.split_off(moving);
     let window_size = window.viewport_size();
     // Right at the point of a click, a little below a button.
     let gap = if place.size.height > px(0.) { px(6.) } else { px(0.) };
     let height = match above {
         // Never over the buttons of the window.
         Some(what) => (what.top() - EDGE - title_bar::HEIGHT).floor().clamp(px(80.), px(340.)),
-        None => {
-            let below = window_size.height - place.bottom() - gap - EDGE;
-            if below >= ENOUGH { below } else { below.max(place.top() - gap - EDGE) }
-        }
+        // It goes above the button when it does not fit below and there is more room there.
+        None => (window_size.height - place.bottom()).max(place.top()).floor() - gap - EDGE,
     };
     let theme = theme(cx);
+    let border = if theme.dark { theme.input } else { theme.border };
+    let bar = Beside { scroll: scroll.clone(), corner: (theme.radius_large - PAD).max(px(0.)) };
+    // Always there when it scrolls: a list that is cut off between two items looks complete.
+    let bar = Scrollbar::vertical(&bar).mode(ScrollbarMode::Always).styles(|styles| {
+        let thin = |thumb: ScrollbarThumbStyle| thumb.width(px(3.)).inset(px(1.));
+        styles.track(|track| track.width(PAD)).thumb(thin).thumb_hover(thin).thumb_active(thin)
+    });
+    let rows = div()
+        .id("items")
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .overflow_y_scroll()
+        .track_scroll(&scroll)
+        .children(rows);
+    let rows = div()
+        .relative()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .child(rows)
+        .child(
+            // Just outside the items, not over the tint of the first or last one.
+            div()
+                .absolute()
+                .inset_0()
+                .top(px(-1.))
+                .bottom(px(-1.))
+                .child(cut(&scroll, Edge::Top, border))
+                .child(cut(&scroll, Edge::Bottom, border)),
+        )
+        .child(div().absolute().inset_0().child(bar));
     let list = div()
         .id("menu")
         .test_support()
@@ -371,27 +444,30 @@ fn panel(
         .flex_col()
         .w(width.min(window_size.width - EDGE * 2.))
         .max_h(height)
-        .overflow_y_scroll()
-        .track_scroll(&scroll)
-        .p(px(5.))
+        .p(PAD)
         .rounded(theme.radius_large)
         .border_1()
-        .border_color(if theme.dark { theme.input } else { theme.border })
+        .border_color(border)
         .bg(theme.popover)
         .shadow(theme.shadow.to_vec())
         .font_family(theme.sans.clone())
         .text_size(px(14.))
         .text_color(theme.foreground)
-        .children(rows);
+        .child(rows)
+        .children(fixed);
+    let list = motion::rise(list, "open");
     let placed = match above {
         Some(what) => {
-            anchored().attach(what, Anchor::TopRight).anchor(Anchor::BottomRight).offset(point(px(0.), -EDGE))
+            let beside = anchored().attach(what, Anchor::TopRight).anchor(Anchor::BottomRight);
+            beside.offset(point(px(0.), -EDGE)).child(list)
         }
         None => {
-            anchored().attach(place, Anchor::BottomLeft).anchor(Anchor::TopLeft).offset(point(px(0.), gap))
+            let beside = anchored().attach(place, Anchor::BottomLeft).anchor(Anchor::TopLeft);
+            // The free edge counts when it looks for the side where the list fits.
+            beside.offset(point(px(0.), gap - EDGE)).child(div().py(EDGE).child(list))
         }
     };
-    let placed = placed.snap_to_window_with_margin(EDGE).child(motion::rise(list, "open"));
+    let placed = placed.snap_to_window_with_margin(EDGE);
     deferred(placed).with_priority(1).into_any_element()
 }
 

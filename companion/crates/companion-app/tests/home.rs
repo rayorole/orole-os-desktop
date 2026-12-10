@@ -546,6 +546,40 @@ fn without_bots_home_offers_a_new_one(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_folder_can_always_be_added_also_below_many_projects(cx: &mut TestAppContext) {
+    for (count, width, height) in [(4, 960., 600.), (40, 960., 600.), (7, 1280., 800.), (40, 1280., 800.)] {
+        let (fake, events) = daemon();
+        fake.on::<projects::List>(move |_| {
+            let project = |n| json!({ "id": format!("p{n}"), "name": format!("site {n}"), "path": format!("C:\\site{n}"), "lastOpened": 100 - n });
+            Ok((1..=count).map(project).collect())
+        });
+        let mut test = open((fake, events), cx);
+        test.cx.simulate_resize(gpui_kit::size(px(width), px(height)));
+        test.code_task();
+        test.click("Project: site 1");
+        test.pass(400);
+        test.cx.update(|window, _| {
+            let menu = window.find_all_by_role(Role::Menu)[0].bounds();
+            let (add, first) =
+                (window.find_by_label("Add a folder").bounds(), window.find_by_label("site 1").bounds());
+            assert!(menu.contains(&add.origin) && menu.contains(&add.bottom_right()), "{add:?} in {menu:?}");
+            assert!(menu.contains(&first.origin), "from the first project on");
+            assert!(menu.top() >= px(8.) && menu.bottom() <= px(height - 8.), "{menu:?}");
+            let button = window.find_by_label("Project: site 1").bounds();
+            assert!(!menu.intersects(&button), "{menu:?} over {button:?}");
+        });
+        test.press("end up");
+        let seen = test.cx.update(|window, _| {
+            let menu = window.find_all_by_role(Role::Menu)[0].bounds();
+            let last = window.find_by_label(&format!("site {count}")).bounds();
+            let add = window.find_by_label("Add a folder").bounds();
+            menu.contains(&last.origin) && last.bottom() <= add.top()
+        });
+        assert!(seen, "the last project stands above it");
+    }
+}
+
+#[gpui_kit::test]
 fn a_folder_is_added_and_chosen(cx: &mut TestAppContext) {
     let (fake, events) = daemon();
     fake.on::<projects::List>(|_| Ok(json!([])));

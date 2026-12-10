@@ -2,9 +2,9 @@
 
 use companion_state::{Mark as Marked, Row as Item, Target};
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, HoverListenerMode, InteractiveElement, IntoElement, ParentElement,
-    Pixels, Role, SharedString, StatefulInteractiveElement, Styled, Window, base::TestSupportExt, canvas,
-    component::scroll::Scrollbar, div, fill, prelude::FluentBuilder, px,
+    AnyElement, Bounds, Context, HoverListenerMode, InteractiveElement, IntoElement, ParentElement, Role,
+    SharedString, StatefulInteractiveElement, Styled, Window, base::TestSupportExt,
+    component::scroll::Scrollbar, div, prelude::FluentBuilder, px,
 };
 
 use super::{
@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
     app::{Route, Start},
-    ui::{BotShape, Button, Glide, Icon, Mark, ROW_HEIGHT, Row, State, icon, theme},
+    ui::{BotShape, Button, Edge, Glide, Icon, Mark, ROW_HEIGHT, Row, State, cut, icon, theme},
 };
 
 /// What is drawn above and below the part in view.
@@ -85,18 +85,8 @@ impl Sidebar {
             .left_0()
             .right(px(-3.))
             .child(Scrollbar::vertical(&self.scroll));
-        div().relative().flex_1().min_h_0().mt(px(GAP)).child(list).child(self.more_below(cx)).child(bar)
-    }
-
-    /// A line where the list is cut off, as long as more follows below it.
-    fn more_below(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let (scroll, color) = (self.scroll.clone(), theme(cx).border);
-        let paint = move |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
-            if scroll.max_offset().y + scroll.offset().y >= px(1.) {
-                window.paint_quad(fill(bounds, color));
-            }
-        };
-        canvas(|_, _, _| {}, paint).absolute().bottom_0().left_0().right_0().h(px(1.))
+        let more = cut(&self.scroll, Edge::Bottom, theme(cx).border);
+        div().relative().flex_1().min_h_0().mt(px(GAP)).child(list).child(more).child(bar)
     }
 
     fn line(&self, line: &Line, spots: &[Spot], at: Option<usize>, cx: &mut Context<Self>) -> AnyElement {

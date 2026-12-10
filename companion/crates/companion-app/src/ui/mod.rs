@@ -3,6 +3,7 @@
 mod button;
 mod choice;
 pub(crate) mod control;
+mod cut;
 mod dialog;
 mod field;
 mod head;
@@ -22,6 +23,7 @@ mod tooltip;
 
 pub use button::Button;
 pub use choice::Choice;
+pub use cut::{Edge, cut};
 pub use dialog::Dialog;
 pub use field::Field;
 pub use head::Head;

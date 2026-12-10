@@ -221,6 +221,117 @@ fn a_long_menu_scrolls_beside_its_button(cx: &mut TestAppContext) {
     }
 }
 
+/// An open menu with `count` items, its button `top` px from the top of a window 700 px high.
+fn items_at(count: usize, top: f32, cx: &mut TestAppContext) -> &mut VisualTestContext {
+    let (_, cx) = show(cx, move |_, _, _| {
+        let items = move |_: &mut Window, _: &mut App| {
+            (1..=count).map(|n| MenuItem::new(format!("Item {n}"), |_, _| {})).collect::<Vec<_>>()
+        };
+        div().absolute().left(px(20.)).top(px(top)).child(Menu::new(
+            "menu",
+            Button::chip("open", "Many"),
+            items,
+        ))
+    });
+    cx.simulate_resize(gpui_kit::size(px(960.), px(700.)));
+    cx.update(|window, cx| window.render_frame(cx));
+    click(cx, "Many");
+    cx
+}
+
+fn item(cx: &mut VisualTestContext, n: usize) -> Bounds<Pixels> {
+    cx.update(|window, _| window.find_by_label(&format!("Item {n}")).bounds())
+}
+
+/// The quads of one colour in `area`, in pixels of the window.
+fn painted(cx: &mut VisualTestContext, area: Bounds<Pixels>, color: Hsla) -> Vec<Bounds<Pixels>> {
+    cx.update(|window, _| {
+        let scale = window.scale_factor();
+        let quads = window.painted_scene().quads.iter().filter(|quad| quad.background == color.into());
+        let bounds = quads.map(|quad| quad.bounds.map(|side| px(side.as_f32() / scale)));
+        let mut all: Vec<_> = bounds.filter(|bounds| area.contains(&bounds.center())).collect();
+        // A round corner is drawn apart.
+        all.dedup();
+        all
+    })
+}
+
+#[gpui_kit::test]
+fn a_menu_opens_on_the_side_where_all_of_it_fits(cx: &mut TestAppContext) {
+    // 8 items are 308 px high. The last two tops are just enough and just too little room below the button.
+    for (top, below) in [(40., true), (500., false), (348., true), (349., false)] {
+        let cx = items_at(8, top, cx);
+        let (menu, button) = menu_and_button(cx);
+        assert_eq!(button.size.height, px(30.), "the tops above count on it");
+        assert_eq!(menu.size.height, px(308.), "all of it, with the button at {top}");
+        assert!(menu.top() >= px(8.) && menu.bottom() <= px(692.), "{menu:?}");
+        if below {
+            assert_eq!(menu.top(), button.bottom() + px(6.));
+        } else {
+            assert_eq!(menu.bottom(), button.top() - px(6.));
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_menu_that_scrolls_shows_where_more_follows(cx: &mut TestAppContext) {
+    let lines = |cx: &mut VisualTestContext| {
+        let (menu, _) = menu_and_button(cx);
+        let border = cx.update(|_, cx| ui::theme(cx).border);
+        let lines = painted(cx, menu, border).into_iter().filter(|line| line.size.height == px(1.));
+        lines.map(|line| line.top() < menu.center().y).collect::<Vec<_>>()
+    };
+    let thumbs = |cx: &mut VisualTestContext| {
+        let (menu, _) = menu_and_button(cx);
+        let color = cx.update(|_, cx| ui::theme(cx).input);
+        painted(cx, menu, color)
+    };
+    let (above, below) = (true, false);
+
+    let cx = items_at(60, 300., cx);
+    assert_eq!(lines(cx), [below]);
+    let (thumb, first) = (thumbs(cx), item(cx, 1));
+    assert_eq!(thumb.len(), 1, "a bar shows how much there is");
+    assert!(thumb[0].left() >= first.right(), "{thumb:?} over {first:?}");
+    for _ in 0..30 {
+        press(cx, "down");
+    }
+    assert_eq!(lines(cx), [above, below]);
+    press(cx, "end");
+    assert_eq!(lines(cx), [above]);
+    press(cx, "home");
+    assert_eq!(lines(cx), [below]);
+
+    let cx = items_at(4, 300., cx);
+    assert!(lines(cx).is_empty() && thumbs(cx).is_empty(), "all of it is in view");
+}
+
+#[gpui_kit::test]
+fn the_marked_item_never_touches_the_edge_of_the_menu(cx: &mut TestAppContext) {
+    let cx = items_at(60, 300., cx);
+    let (menu, _) = menu_and_button(cx);
+    // The border and 5 px, as at the sides.
+    let free = menu.inset(px(6.));
+    let check = |cx: &mut VisualTestContext, n: usize| {
+        cx.update(|window, cx| window.render_frame(cx));
+        let item = item(cx, n);
+        assert!(item.top() >= free.top() && item.bottom() <= free.bottom(), "{n} at {item:?} in {free:?}");
+        item
+    };
+    for n in 1..=20 {
+        press(cx, "down");
+        check(cx, n);
+    }
+    press(cx, "end");
+    assert_eq!(check(cx, 60).bottom(), free.bottom());
+    for n in (40..60).rev() {
+        press(cx, "up");
+        check(cx, n);
+    }
+    press(cx, "home");
+    assert_eq!(check(cx, 1).top(), free.top());
+}
+
 #[gpui_kit::test]
 fn a_menu_stays_with_its_button_when_the_window_changes(cx: &mut TestAppContext) {
     let (_, cx) = show(cx, |log, _, _| {

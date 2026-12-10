@@ -2,7 +2,7 @@
 //! `dark` is the mode and `task` starts with a code task. `still` and `off` are the settings of the scene.
 //! `empty` has no bots or projects, `out` no account, `broken` refuses everything, and `slow` never answers.
 //! After four seconds `gone` loses the first bot and project, and `late` refuses what was sent.
-//! `many` has twenty-one models, and `looking` never finds one.
+//! `many` has twenty-one models and twenty-four projects, and `looking` never finds one.
 //! `front` moves as if the window is in front. Only a build with debug assertions does that.
 #![windows_subsystem = "windows"]
 
@@ -31,13 +31,19 @@ fn bots() -> Value {
     ])
 }
 
-fn projects() -> Value {
-    json!([
-        { "id": "p1", "name": "website", "path": "C:\\code\\website", "lastOpened": 4 },
-        { "id": "p2", "name": "companion", "path": "C:\\code\\companion", "lastOpened": 3 },
-        { "id": "p3", "name": "notes", "path": "C:\\code\\notes", "lastOpened": 2 },
-        { "id": "p4", "name": "old-site", "path": "D:\\old-site", "lastOpened": 1, "missing": true },
-    ])
+fn projects(many: bool) -> Value {
+    let project = |n: i64, name: &str, folder: &str, missing: bool| json!({ "id": format!("p{n}"), "name": name, "path": folder, "lastOpened": 100 - n, "missing": missing });
+    let mut all = vec![
+        project(1, "website", "C:\\code\\website", false),
+        project(2, "companion", "C:\\code\\companion", false),
+        project(3, "notes", "C:\\code\\notes", false),
+        project(4, "old-site", "D:\\old-site", true),
+    ];
+    if many {
+        let more = |n| project(n, &format!("project-{n}"), &format!("C:\\code\\project-{n}"), false);
+        all.extend((5..=24).map(more));
+    }
+    json!(all)
 }
 
 fn agents(many: bool) -> Value {
@@ -85,7 +91,8 @@ fn main() {
 
     let (fake, events) = Fake::start();
     fake.on::<chat::BotsList>(move |_| Ok(if empty { json!([]) } else { bots() }));
-    fake.on::<projects::List>(move |_| Ok(if empty { json!([]) } else { projects() }));
+    let many = has("many");
+    fake.on::<projects::List>(move |_| Ok(if empty { json!([]) } else { projects(many) }));
     fake.on::<agents::List>(|_| Ok(json!([])));
     fake.on::<policy::PendingList>(|_| Ok(Value::Null));
     fake.on::<automations::ApprovalsList>(|_| Ok(Value::Null));
@@ -108,7 +115,6 @@ fn main() {
     if has("looking") {
         fake.hold::<agents::Options>();
     } else {
-        let many = has("many");
         fake.on::<agents::Options>(move |_| Ok(agents(many)));
     }
     if has("broken") {
@@ -147,7 +153,7 @@ fn main() {
                 after.on::<agents::Start>(|_| Err(RpcError::new("timeout", "call timed out")));
             }
             if gone {
-                after.on::<projects::List>(|_| Ok(projects().as_array().unwrap()[1..].into()));
+                after.on::<projects::List>(move |_| Ok(projects(many).as_array().unwrap()[1..].into()));
                 let bot = json!({ "id": "b1", "action": "archived" });
                 for (topic, data) in [("chat.bot", bot), ("projects.changed", json!({ "projectId": "p1" }))] {
                     after.push(ClientEvent::Daemon(DaemonEvent::parse(topic, data).unwrap()));
