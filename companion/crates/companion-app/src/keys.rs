@@ -8,7 +8,7 @@ use crate::{
     search,
 };
 
-actions!(companion, [Back, NewThing, OpenSettings, Quit, ResetTheme, Search, ToggleSidebar]);
+actions!(companion, [Back, NewThing, OpenSettings, ResetTheme, Search, ToggleSidebar]);
 
 /// Call once, after `ui::init`.
 pub fn init(cx: &mut Cx) {
@@ -18,7 +18,6 @@ pub fn init(cx: &mut Cx) {
     cx.on_action(|_: &OpenSettings, cx| {
         App::get(cx).update(cx, |app, cx| app.go(Route::Page(Page::Settings(Tab::General)), cx));
     });
-    cx.on_action(|_: &Quit, cx| cx.quit());
     cx.on_action(|_: &ResetTheme, cx| App::get(cx).update(cx, App::reset_theme));
     cx.on_action(|_: &ToggleSidebar, cx| {
         App::get(cx).update(cx, |app, cx| {
@@ -33,8 +32,6 @@ pub fn init(cx: &mut Cx) {
         KeyBinding::new("ctrl-k", Search, None),
         KeyBinding::new("ctrl-n", NewThing, None),
         KeyBinding::new("ctrl-,", OpenSettings, None),
-        // Without the tray, Close only minimises.
-        KeyBinding::new("ctrl-q", Quit, None),
     ]);
     // By the place of the key: on a Belgian keyboard the 0 itself already needs Shift.
     let reset = KeyBinding::load("ctrl-shift-0", Box::new(ResetTheme), None, true, None, cx);

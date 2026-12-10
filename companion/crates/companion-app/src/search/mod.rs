@@ -4,6 +4,7 @@ mod lines;
 
 use std::time::Duration;
 
+use companion_client::LinkState;
 use companion_protocol::chat::{Bot, MessageHit};
 use companion_state::Command;
 use companion_state::Tab;
@@ -21,7 +22,7 @@ use gpui_kit::{
 pub use lines::{Item, Line};
 
 use crate::{
-    app::{App, Page, Route, Start},
+    app::{App, AppEvent, Page, Route, Start},
     title_bar::DragStrip,
     ui::{BotShape, Button, Edge, Icon, Mark, State, Toast, cut, icon, motion, theme},
 };
@@ -34,6 +35,7 @@ enum Said {
     Idle,
     Asking,
     Found(Vec<MessageHit>),
+    /// The whole line for the owner.
     Failed(String),
 }
 
@@ -53,7 +55,7 @@ pub struct Search {
     restoring: Option<String>,
     scroll: ScrollHandle,
     all: FocusHandle,
-    _follow: Subscription,
+    _follow: [Subscription; 2],
 }
 
 struct TheSearch(Entity<Search>);
@@ -81,11 +83,19 @@ impl Search {
     fn new(app: Entity<App>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let query =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search bots, code tasks and messages"));
-        let follow = cx.subscribe_in(&query, window, |this, _, event, window, cx| match event {
-            InputEvent::Change => this.typed(cx),
-            InputEvent::PressEnter { .. } => this.choose(this.at, window, cx),
-            _ => {}
-        });
+        let follow = [
+            cx.subscribe_in(&query, window, |this, _, event, window, cx| match event {
+                InputEvent::Change => this.typed(cx),
+                InputEvent::PressEnter { .. } => this.choose(this.at, window, cx),
+                _ => {}
+            }),
+            cx.subscribe(&app, |this, app, event, cx| {
+                let back = matches!(app.read(cx).link(), LinkState::Ready { .. });
+                if *event == AppEvent::Link && back && this.open && matches!(this.said, Said::Failed(_)) {
+                    this.typed(cx);
+                }
+            }),
+        ];
         Self {
             app,
             open: false,
@@ -473,12 +483,7 @@ impl Search {
     fn messages_note(&self, cx: &Cx) -> Option<AnyElement> {
         match &self.said {
             Said::Asking => Some(Self::note("asking-messages", "Looking in messages", true, cx)),
-            Said::Failed(why) => Some(Self::note(
-                "messages-failed",
-                format!("Messages could not be searched. {why}"),
-                false,
-                cx,
-            )),
+            Said::Failed(said) => Some(Self::note("messages-failed", said.clone(), false, cx)),
             _ => None,
         }
     }

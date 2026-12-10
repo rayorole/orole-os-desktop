@@ -58,7 +58,7 @@ pub fn find(app: &App, query: &str, messages: &[MessageHit], archived: &[Bot]) -
                 item: Item::Settings(tab),
                 group: "Settings",
                 name: tab.name().into(),
-                detail: Some("Settings".into()),
+                detail: None,
             }),
             Found::Command(command) => commands.push(command_line(command, "Commands")),
             // A project is found through its code tasks.

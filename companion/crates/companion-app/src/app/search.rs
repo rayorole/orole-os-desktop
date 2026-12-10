@@ -1,5 +1,6 @@
 //! What search asks the service: messages, and the archived bots that can come back.
 
+use companion_client::{DISCONNECTED, NOT_SENT};
 use companion_protocol::{Empty, Id, chat};
 use gpui_kit::{AppContext, Context, Task};
 
@@ -12,7 +13,7 @@ use super::{
 const MESSAGES: i64 = 12;
 
 impl App {
-    /// Newest first among equally good ones. `Err` says why, for the owner.
+    /// Newest first among equally good ones. `Err` is the whole line for the owner.
     pub fn search_messages(
         &self,
         query: String,
@@ -22,7 +23,13 @@ impl App {
         let asked = self.call::<chat::MessagesSearch>(request, cx);
         cx.background_spawn(async move {
             asked.await.map_err(|error| {
-                if error.is("not_found") { "This needs a newer service.".into() } else { why(&error) }
+                if error.is(NOT_SENT) || error.is(DISCONNECTED) {
+                    "Messages can be searched again once the service is back.".into()
+                } else if error.is("not_found") {
+                    "Messages could not be searched. This needs a newer service.".into()
+                } else {
+                    format!("Messages could not be searched. {}", why(&error))
+                }
             })
         })
     }

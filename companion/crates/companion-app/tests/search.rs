@@ -7,7 +7,7 @@ use companion_app::{
     shell::{self, Shell},
     ui,
 };
-use companion_client::{ClientEvent, Fake};
+use companion_client::{ClientEvent, Fake, LinkState, NOT_SENT};
 use companion_protocol::{Method, RpcError, agents, automations, chat, policy, projects, sandbox, settings};
 use companion_state::Tab;
 use gpui_kit::{
@@ -210,6 +210,7 @@ fn settings_commands_and_then_archived_bots_with_restore(cx: &mut TestAppContext
     test.pass(200);
     assert_eq!(test.lines()[0], "Look");
     assert!(test.group("Settings"));
+    assert!(!test.details().contains(&"Settings".to_owned()), "the group already says so");
     test.press("enter");
     assert_eq!(test.route(), Route::Page(Page::Settings(Tab::Look)));
     assert!(!test.is_open());
@@ -275,4 +276,32 @@ fn empty_loading_nothing_and_failed(cx: &mut TestAppContext) {
     test.write("q");
     test.pass(200);
     test.sees("Nothing found for \u{201c}zzzq\u{201d}.");
+}
+
+#[gpui_kit::test]
+fn without_the_service_messages_are_asked_again_once_it_is_back(cx: &mut TestAppContext) {
+    let (fake, events) = daemon();
+    fake.on::<chat::MessagesSearch>(|_| {
+        Err(RpcError::new(NOT_SENT, "The service is not connected. Nothing was sent."))
+    });
+    let mut test = open((fake, events), cx);
+    test.open_search();
+    test.write("ch");
+    test.pass(200);
+    test.sees("Messages can be searched again once the service is back.");
+    test.fake.on::<chat::MessagesSearch>(|params| Ok(hits(params["query"].as_str().unwrap_or_default())));
+    let version = companion_app::app::SERVICE_VERSION.into();
+    test.fake.push(ClientEvent::Link(LinkState::Ready { version, pid: 2 }));
+    test.pass(200);
+    assert!(test.details().contains(&"about ch".to_owned()), "{:?}", test.details());
+    assert!(!test.there("Messages can be searched again once the service is back."));
+}
+
+#[gpui_kit::test]
+fn ctrl_n_goes_home_and_ctrl_comma_to_settings(cx: &mut TestAppContext) {
+    let mut test = open(daemon(), cx);
+    test.press("ctrl-,");
+    assert_eq!(test.route(), Route::Page(Page::Settings(Tab::General)));
+    test.press("ctrl-n");
+    assert_eq!(test.route(), Route::Home);
 }
