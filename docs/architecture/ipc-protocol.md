@@ -32,7 +32,8 @@ Byte payloads (terminal input/output) are base64 strings via Go's `[]byte` JSON 
 1. The first frame on a connection **must** be `hello` with `HelloParams{minVersion, version, token, client}`.
    Unauthenticated peers get a 5 s window; any other method, malformed frame or bad token closes the connection.
 2. The token is 32 random bytes (hex), generated per daemon run, compared in constant time, written to
-   `<data dir>/ipc.token` (mode 0600) only after the daemon owns the endpoint, and deleted on shutdown.
+   `<data dir>/ipc.token` (mode 0600) only after the daemon owns the endpoint, and deleted on shutdown if it
+   is still this daemon's.
    `control.NewClient` re-reads it on every dial so clients survive daemon restarts.
 3. Reply: `HelloResult{version, daemonVersion, pid}`. If `minVersion > ProtocolVersion` the server answers
    `version_mismatch`.

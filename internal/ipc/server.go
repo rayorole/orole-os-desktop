@@ -14,6 +14,9 @@ import (
 	"time"
 )
 
+// ErrInUse is returned by Listen when the endpoint already has a listener.
+var ErrInUse = errors.New("endpoint is in use")
+
 // Handler serves one method.
 type Handler func(ctx context.Context, params json.RawMessage) (any, error)
 

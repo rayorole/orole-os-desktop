@@ -11,6 +11,9 @@ notes. See `docs/development/updates.md`.
 ### Added
 - The daemon can bring an archived bot back with its settings, conversation and memory, search the messages of all bots, open a conversation around one message, and say whether a bot's queue is paused. The new Companion app uses this; nothing changes in the Orole OS window.
 
+### Fixed
+- Starting the daemon a second time for the same data folder no longer marks replies that are still being written as incomplete. The second daemon now notices the first one before it opens the database, and exits with "another daemon is running for this data folder". A daemon that stops also no longer deletes the sign-on token of a daemon that has taken its place.
+
 ## 0.4.4-dev - 2026-10-19
 
 ### Added

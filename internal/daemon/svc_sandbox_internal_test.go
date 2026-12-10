@@ -67,7 +67,7 @@ func TestArchivingABotWhoseComputerBootsDoesNotWaitForTheBoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.cleanup(nopCloser{}) // what Run does on exit: stops the services, the sandbox and the database
+	defer d.cleanup() // what Run does on exit: stops the services, the sandbox and the database
 	paths := sandbox.Paths{Root: filepath.Join(dir, "sandbox")}
 	b := &bootBlocker{booting: make(chan struct{}), release: make(chan struct{})}
 	defer func() {
@@ -121,10 +121,6 @@ func TestSandboxBackgroundWorkIsRefusedAfterShutdown(t *testing.T) {
 	}
 }
 
-type nopCloser struct{}
-
-func (nopCloser) Close() error { return nil }
-
 // A second delete while one is in progress (archive, then the start sweep, or two archives) is not a failure:
 // the first one finishes the job, so only it is audited.
 func TestASecondDeleteWhileOneRunsIsNotAuditedAsFailed(t *testing.T) {
@@ -135,7 +131,7 @@ func TestASecondDeleteWhileOneRunsIsNotAuditedAsFailed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.cleanup(nopCloser{})
+	defer d.cleanup()
 	paths := sandbox.Paths{Root: filepath.Join(dir, "sandbox")}
 	b := &bootBlocker{booting: make(chan struct{}), release: make(chan struct{})}
 	released := false
@@ -196,7 +192,7 @@ func TestRestoringABotWaitsForTheDeleteOfItsComputer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.cleanup(nopCloser{})
+	defer d.cleanup()
 	b := &bootBlocker{booting: make(chan struct{}), release: make(chan struct{})}
 	release := sync.OnceFunc(func() { close(b.release) })
 	defer release()

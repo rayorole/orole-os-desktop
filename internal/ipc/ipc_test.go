@@ -52,6 +52,29 @@ func TestAuthRequiredAndEcho(t *testing.T) {
 	}
 }
 
+func TestEndpointHasOneListener(t *testing.T) {
+	_, ep := setup(t)
+	if _, err := ipc.Listen(ep); !errors.Is(err, ipc.ErrInUse) {
+		t.Fatalf("second listener: want ErrInUse, got %v", err)
+	}
+	c := ipc.NewClient(ipc.Dial(ep), "secret", "t")
+	if err := c.Connect(context.Background()); err != nil {
+		t.Fatalf("the refused listener broke the first one: %v", err)
+	}
+	c.Close()
+}
+
+func TestEndpointIsFreeAfterClose(t *testing.T) {
+	ep := ipc.Endpoint(t.TempDir())
+	for range 2 {
+		ln, err := ipc.Listen(ep)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ln.Close()
+	}
+}
+
 func TestCancelPropagates(t *testing.T) {
 	_, ep := setup(t)
 	c := ipc.NewClient(ipc.Dial(ep), "secret", "t")

@@ -7,12 +7,15 @@ Headless per-user background process. Entry point `cmd/daemon/main.go`; wiring i
 1. `main` resolves the data dir (`internal/paths`: `OROLE_HOME`, else `%LOCALAPPDATA%\Orole`), opens
    `logs/daemon.log` through `daemon.OpenRotating` (5 MiB per file, keeps `daemon.log.1`..`.5`, a write is never
    split across files) and builds a JSON `slog` logger (`-v` debug, `-stderr` also to stderr).
-2. `daemon.New` opens `orole.db` (WAL, foreign keys on, busy timeout 5 s), applies pending migrations, creates a
-   random token, the IPC server and the terminal manager, then `registerServices()`.
-3. `Run` listens on the endpoint **first**; failing means another daemon owns it (single instance per data dir).
-   Only then is `ipc.token` written (0600).
-4. Shutdown (`daemon.shutdown` over IPC, or Ctrl-C): close listener, close client connections, terminate all
-   terminals, delete `ipc.token`, close the DB.
+2. `daemon.New` takes the endpoint **first** (single instance per data dir). If another daemon holds it, `New` returns
+   `ErrRunning` and the process exits with code 1; the database and `ipc.token` are not touched. Then it writes a new
+   random token to `ipc.token` (0600), opens `orole.db` (WAL, foreign keys on, busy timeout 5 s), applies pending
+   migrations, creates the IPC server and the terminal manager, and calls `registerServices()`. If one of these steps
+   fails, it gives the endpoint and the token file back.
+3. `Run` starts the background work and then serves requests. A client that connects earlier waits for its `hello` answer.
+4. Shutdown (`daemon.shutdown` over IPC, or Ctrl-C): delete `ipc.token` if it still holds this daemon's token, close the
+   listener and client connections, stop the services and terminals, close the DB. The endpoint is free before the
+   process has ended: wait for the process itself before starting a replacement.
 
 The desktop app and CLI never start a second daemon: `control.Ensure` first asks the existing one
 (`daemon.health`), and only launches `orole-daemon` (detached, no console window) if nothing answers.
