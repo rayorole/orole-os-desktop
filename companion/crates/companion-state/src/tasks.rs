@@ -255,17 +255,18 @@ impl Tasks {
         self.held.values()
     }
 
+    /// Whether the update is older than the last one, as far as the clock can tell.
+    pub fn is_late(&self, session: &Session) -> bool {
+        // After a lost link the first update counts, whatever the clock says.
+        self.held.get(&session.id).is_some_and(|task| task.known && session.updated_at < task.full_at)
+    }
+
     pub fn update(&mut self, session: Session, at: u64) -> bool {
-        if self.removed.contains_key(&session.id) {
+        if self.removed.contains_key(&session.id) || self.is_late(&session) {
             return false;
         }
         let id = session.id.clone();
         let task = match self.held.remove(&id) {
-            // After a lost link the first update counts, whatever the clock says.
-            Some(task) if task.known && session.updated_at < task.full_at => {
-                self.held.insert(id, task);
-                return false;
-            }
             Some(mut task) => {
                 task.fold(session);
                 task

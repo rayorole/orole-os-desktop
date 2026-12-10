@@ -6,7 +6,27 @@ use companion_protocol::chat::{Bot, Message, MessagePreview, MessageStatus, Part
 
 use crate::one_line;
 
-const PREVIEW: usize = 200;
+/// As many characters as in the previews of the daemon.
+const PREVIEW: usize = 160;
+
+/// Where a message stands in its chat.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Place {
+    /// 0 when only a list told of the message.
+    seq: i64,
+    pub at: i64,
+}
+
+impl Place {
+    fn of(message: &Message) -> Self {
+        Self { seq: message.seq, at: message.created_at }
+    }
+
+    /// By number where possible: the clock of the computer can be set back.
+    fn before(self, other: Self) -> bool {
+        if self.seq > 0 && other.seq > 0 { self.seq < other.seq } else { self.at < other.at }
+    }
+}
 
 /// The bots of the daemon, and those that only events have told of so far.
 #[derive(Default)]
@@ -26,10 +46,12 @@ pub(crate) struct Held {
     archived_at: u64,
     /// An answer is being made. `Bot::running` is also true for a paused queue.
     pub working: bool,
-    /// The time of the newest finished answer, 0 when the owner wrote after it.
-    pub news: i64,
+    /// The newest finished answer. Its time is 0 when the owner wrote after it, or while it is made again.
+    pub news: Place,
     /// That answer is an error.
     pub failed: bool,
+    /// The number of the last message, 0 when only a list told of it.
+    last_seq: i64,
     /// What the last message asks, when an event told.
     question: String,
 }
@@ -45,37 +67,49 @@ impl Held {
         Some((if self.question.is_empty() { &last.text } else { &self.question }, last.at))
     }
 
+    /// Whether no later answer is known.
+    pub fn is_news(&self, answer: &Message) -> bool {
+        !Place::of(answer).before(self.news)
+    }
+
     /// Everything the rest of the app draws from a run or a message.
     fn visible(&self) -> impl PartialEq + use<> {
         let awaiting = self.bot.last_message.as_ref().is_some_and(|last| last.awaiting);
         let run = (self.working, self.bot.running, self.bot.paused);
-        (self.activity(), run, self.news, self.failed, awaiting)
+        (self.activity(), run, self.news.at, self.failed, awaiting)
     }
 
     fn message(&mut self, message: &Message, at: u64) {
+        let place = Place::of(message);
         let assistant = message.role == Role::Assistant;
         if assistant {
             match message.status {
                 MessageStatus::Running => {
                     (self.working, self.bot.running) = (true, true);
                     self.run_at = at;
+                    // It is made again in place, with the time it had, or the clock was set back.
+                    if self.is_news(message) && self.news.at >= message.created_at {
+                        (self.news, self.failed) = (Place::default(), false);
+                    }
                 }
                 MessageStatus::Complete | MessageStatus::Incomplete | MessageStatus::Error
-                    if message.created_at >= self.news =>
+                    if self.is_news(message) =>
                 {
-                    self.news = message.created_at;
+                    self.news = place;
                     self.failed = message.status == MessageStatus::Error;
                     self.message_at = at;
                 }
                 _ => {}
             }
-        } else if message.author == "user" && message.created_at > self.news {
-            (self.news, self.failed) = (0, false);
+        } else if message.author == "user" && self.news.before(place) {
+            (self.news, self.failed) = (Place::default(), false);
         }
 
-        if self.bot.last_message.as_ref().is_some_and(|last| last.at > message.created_at) {
+        let last = self.bot.last_message.as_ref().map(|last| Place { seq: self.last_seq, at: last.at });
+        if last.is_some_and(|last| place.before(last)) {
             return;
         }
+        self.last_seq = message.seq;
         let asked = message.parts.iter().rfind(|part| part.kind == PartKind::Question);
         self.question = asked.map(|part| one_line(&part.text)).unwrap_or_default();
         self.bot.last_message = Some(MessagePreview {
@@ -101,16 +135,24 @@ impl Held {
         if self.message_at > since && newest {
             bot.last_message = self.bot.last_message.take();
         } else {
-            if bot.last_message != self.bot.last_message {
+            // The text does not tell: the daemon and this app make it in different ways.
+            let awaiting = |bot: &Bot| bot.last_message.as_ref().is_some_and(|last| last.awaiting);
+            let same = time(&bot) == time(&self.bot);
+            if !same || awaiting(&bot) != awaiting(&self.bot) {
                 self.question.clear();
             }
+            if !same {
+                self.last_seq = 0;
+            }
             match &bot.last_message {
-                Some(last) if last.role != Role::Assistant => (self.news, self.failed) = (0, false),
-                Some(last) if !self.working && last.at != self.news => {
-                    (self.news, self.failed) = (last.at, false);
+                Some(last) if last.role != Role::Assistant => {
+                    (self.news, self.failed) = (Place::default(), false);
+                }
+                Some(last) if !self.working && last.at != self.news.at => {
+                    (self.news, self.failed) = (Place { seq: self.last_seq, at: last.at }, false);
                 }
                 Some(_) => {}
-                None => (self.news, self.failed) = (0, false),
+                None => (self.news, self.failed) = (Place::default(), false),
             }
         }
         self.bot = bot;
@@ -155,7 +197,7 @@ impl Bots {
     pub fn cleared(&mut self, id: &str, at: u64) {
         let held = self.held.entry(id.into()).or_default();
         held.bot.last_message = None;
-        (held.news, held.failed, held.message_at) = (0, false, at);
+        (held.news, held.failed, held.last_seq, held.message_at) = (Place::default(), false, 0, at);
     }
 
     pub fn archived(&mut self, id: &str, at: u64) {
@@ -211,8 +253,8 @@ fn preview(message: &Message) -> String {
         text = file
             .map_or_else(|| one_line(&message.error), |file| one_line(&format!("Attachment: {}", file.name)));
     }
-    if let Some((end, _)) = text.char_indices().nth(PREVIEW) {
-        text.truncate(end);
+    if text.chars().count() > PREVIEW {
+        text = text.chars().take(PREVIEW - 1).collect();
         text.push('…');
     }
     text

@@ -186,8 +186,11 @@ impl Chats {
 
     pub fn link_lost(&mut self) {
         for chat in self.open.values_mut() {
+            // Lost again before a page came: what arrived in between does not close the first gap.
+            if !chat.gap {
+                chat.touched.clear();
+            }
             chat.gap = true;
-            chat.touched.clear();
         }
     }
 }

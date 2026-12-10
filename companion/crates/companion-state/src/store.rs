@@ -137,7 +137,7 @@ impl Store {
         let mut changes = Changes::empty();
         match event {
             DaemonEvent::ChatMessage(message) => {
-                self.stopped_by_owner(&message);
+                self.follow_answer(&message);
                 changes.set(Changes::BOTS, self.bots.message(&message, at));
                 changes.set(Changes::CHAT, self.chats.put(*message, at));
             }
@@ -149,6 +149,10 @@ impl Store {
             DaemonEvent::ChatBot(change) => changes |= self.bot_changed(&change, at),
             DaemonEvent::AgentUpdated(session) => {
                 let id = session.id.clone();
+                // The clock may have been set back: only the list can tell.
+                if self.tasks.is_late(&session) {
+                    self.stale.insert(List::Tasks, at);
+                }
                 changes.set(Changes::TASKS, self.tasks.update(*session, at));
                 self.follow(Some(&id), now_ms);
             }
@@ -281,8 +285,11 @@ impl Store {
     }
 
     /// Takes the fetched history of a task, for its [`Phase`].
-    pub fn load_events(&mut self, events: &[Event]) -> Changes {
+    pub fn load_events(&mut self, events: &[Event], since: u64) -> Changes {
         let mut changes = Changes::empty();
+        if since < self.linked_at {
+            return changes;
+        }
         for event in events {
             changes |= if self.tasks.event(event) { Changes::TASKS } else { Changes::empty() };
         }
@@ -330,7 +337,7 @@ impl Store {
         let (change, looked) = match target {
             Target::Bot(id) => {
                 let held = self.bots.get(id);
-                (Changes::BOTS, held.is_some_and(|held| seen.look_at_bot(id, held.news)))
+                (Changes::BOTS, held.is_some_and(|held| seen.look_at_bot(id, held.news.at)))
             }
             Target::Task(id) => {
                 let task = self.tasks.get(id);
@@ -367,13 +374,18 @@ impl Store {
         }
     }
 
-    /// Who stops an answer has seen it. A fetched bot does not say that its last answer was stopped.
-    fn stopped_by_owner(&mut self, message: &Message) {
-        let stopped = message.role == Role::Assistant && message.status == MessageStatus::Canceled;
-        if let Some(seen) = self.seen.as_mut().filter(|_| stopped && self.bots.get(&message.bot_id).is_some())
-        {
-            self.unsaved |= seen.look_at_bot(&message.bot_id, message.created_at);
-        }
+    /// Keeps the look at a bot right while an answer is made or stopped.
+    fn follow_answer(&mut self, message: &Message) {
+        let (bot, at) = (message.bot_id.as_str(), message.created_at);
+        let answer = message.role == Role::Assistant && message.call_id.is_empty();
+        let held = self.bots.get(bot).filter(|_| answer);
+        let (Some(seen), Some(held)) = (&mut self.seen, held) else { return };
+        self.unsaved |= match message.status {
+            MessageStatus::Running if held.is_news(message) => seen.undo_look_at_bot(bot, at),
+            // Who stops an answer has seen it. A fetched bot does not say that its last answer was stopped.
+            MessageStatus::Canceled => seen.look_at_bot(bot, at),
+            _ => false,
+        };
     }
 
     /// Remembers where old tasks are that still work, so that their end is new.

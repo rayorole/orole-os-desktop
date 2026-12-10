@@ -202,6 +202,7 @@ fn of_task(task: &Task, needs: &mut Vec<Need>) {
     for request in &session.pending {
         let text = [one_line(&request.tool), one_line(&request.summary)];
         let text = text.into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join(": ");
+        let text = first_text(&[&text], "Waiting for your approval");
         let kind = NeedKind::Approval { request: request.id.clone() };
         needs.push(need(format!("task:{}:{}", session.id, request.id), kind, text, time(request.at)));
     }

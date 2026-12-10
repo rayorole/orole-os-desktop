@@ -238,3 +238,137 @@ fn looks_survive_when_the_daemon_lost_them() {
     assert_eq!(mark(&store, &bot_target("b")), Mark::None);
     assert!(store.save_seen().is_some());
 }
+
+/// The daemon makes an answer again in place: the same message, with the same time.
+fn again(store: &mut Store, answer: &Message, status: MessageStatus) {
+    store.apply(run("b", true), now());
+    let empty = Message { status: MessageStatus::Running, parts: vec![], finished_at: 0, ..answer.clone() };
+    store.apply(said(empty), now());
+    store.apply(said(Message { status, ..answer.clone() }), now());
+    store.apply(run("b", false), now());
+}
+
+#[test]
+fn a_regenerated_answer_is_new_again() {
+    let b = bot_target("b");
+    let mut store = store(vec![bot("b")], vec![]);
+    let answer = message("b", 2, Role::Assistant, "hello");
+    store.apply(said(answer.clone()), now());
+    for _ in 0..2 {
+        store.look(&b, now());
+        assert_eq!(mark(&store, &b), Mark::None);
+        again(&mut store, &answer, MessageStatus::Complete);
+        assert_eq!(mark(&store, &b), Mark::New);
+    }
+    store.look(&b, now());
+    let next = restarted(&mut store, vec![answered("b", answer.created_at)], vec![]);
+    assert_eq!(mark(&next, &b), Mark::None);
+}
+
+#[test]
+fn a_retry_that_fails_again_is_marked_again() {
+    let b = bot_target("b");
+    let mut store = store(vec![bot("b")], vec![]);
+    let answer = Message { status: MessageStatus::Error, ..message("b", 2, Role::Assistant, "") };
+    store.apply(said(answer.clone()), now());
+    // The old failure says nothing about the answer that is being made.
+    store.apply(said(Message { status: MessageStatus::Running, ..answer.clone() }), now());
+    assert_eq!(mark(&store, &b), Mark::Working);
+    store.apply(said(answer.clone()), now());
+    store.apply(run("b", false), now());
+    store.look(&b, now());
+    assert_eq!(mark(&store, &b), Mark::None);
+    again(&mut store, &answer, MessageStatus::Error);
+    assert_eq!(mark(&store, &b), Mark::Failed);
+}
+
+#[test]
+fn an_answer_regenerated_after_a_stop_is_new() {
+    let b = bot_target("b");
+    let mut store = store(vec![bot("b")], vec![]);
+    let answer = message("b", 2, Role::Assistant, "hello");
+    store.apply(said(Message { status: MessageStatus::Canceled, ..answer.clone() }), now());
+    again(&mut store, &answer, MessageStatus::Complete);
+    assert_eq!(mark(&store, &b), Mark::New);
+    again(&mut store, &answer, MessageStatus::Canceled);
+    assert_eq!(mark(&store, &b), Mark::None);
+}
+
+#[test]
+fn a_look_while_an_answer_is_made_again_does_not_count_for_its_end() {
+    let b = bot_target("b");
+    let mut store = store(vec![bot("b")], vec![]);
+    let answer = message("b", 2, Role::Assistant, "hello");
+    store.apply(said(answer.clone()), now());
+    store.look(&b, now());
+    let old = store.save_seen().unwrap();
+    store.apply(said(Message { status: MessageStatus::Running, ..answer.clone() }), now());
+    store.look(&b, now());
+    // The save of the first look comes back only now.
+    store.apply(DaemonEvent::SettingsChanged(old), now());
+
+    // The app is closed, and the answer is finished when it starts again.
+    let closed = restarted(&mut store, vec![answered("b", answer.created_at)], vec![]);
+    assert_eq!(mark(&closed, &b), Mark::New);
+    // Or the app stays open.
+    store.apply(said(answer), now());
+    store.apply(run("b", false), now());
+    assert_eq!(mark(&store, &b), Mark::New);
+}
+
+#[test]
+fn an_answer_from_before_the_first_start_is_new_when_regenerated() {
+    let b = bot_target("b");
+    let mut store = Store::default();
+    let answer = Message { created_at: ms(19, 0), ..message("b", 2, Role::Assistant, "hello") };
+    let snapshot = all(&store, vec![answered("b", answer.created_at)], vec![], vec![]);
+    store.load(snapshot, now());
+    assert_eq!(mark(&store, &b), Mark::None);
+    again(&mut store, &answer, MessageStatus::Complete);
+    assert_eq!(mark(&store, &b), Mark::New);
+    store.look(&b, now());
+    assert_eq!(mark(&store, &b), Mark::None);
+}
+
+#[test]
+fn an_answer_is_new_when_the_clock_was_set_back() {
+    let b = bot_target("b");
+    let mut store = store(vec![bot("b")], vec![]);
+    store.apply(said(message("b", 2, Role::Assistant, "hello")), now());
+    store.look(&b, now());
+    let back = |seq, role| Message { created_at: now() - 5_000 + seq, ..message("b", seq, role, "later") };
+    store.apply(said(back(3, Role::User)), now());
+    again(&mut store, &back(4, Role::Assistant), MessageStatus::Complete);
+    assert_eq!(mark(&store, &b), Mark::New);
+}
+
+#[test]
+fn a_look_at_a_later_message_stays_while_an_answer_is_written() {
+    let b = bot_target("b");
+    let mut store = store(vec![bot("b")], vec![]);
+    let writing = said(Message { status: MessageStatus::Running, ..message("b", 2, Role::Assistant, "hel") });
+    store.apply(writing.clone(), now());
+    // The card of a phone call is posted meanwhile, and is complete at once.
+    store.apply(said(message("b", 3, Role::Assistant, "call")), now());
+    store.look(&b, now());
+    assert!(store.save_seen().is_some());
+    store.apply(writing, now());
+    assert!(store.look(&b, now()).is_empty());
+    assert!(store.save_seen().is_none());
+}
+
+#[test]
+fn a_fetched_list_keeps_the_order_of_messages() {
+    let mut store = store(vec![bot("b")], vec![]);
+    let asked = Message { created_at: now(), ..message("b", 7, Role::User, "hi") };
+    store.apply(said(asked), now());
+    let last = store.bot("b").unwrap().last_message.clone();
+    let bots = Some(vec![companion_protocol::chat::Bot { last_message: last, ..bot("b") }]);
+    store.load(Snapshot { since: store.revision(), bots, ..Snapshot::default() }, now());
+    // The clock was set back before the answer.
+    store.apply(
+        said(Message { created_at: now() - 5_000, ..message("b", 8, Role::Assistant, "hello") }),
+        now(),
+    );
+    assert_eq!(store.bot("b").unwrap().last_message.as_ref().unwrap().text, "hello");
+}

@@ -205,7 +205,7 @@ fn a_fetched_history_and_live_events_may_come_in_any_order() {
         happened("t", 3, "", EventBody::Tool(call("one", ToolStatus::Running))),
         happened("t", 4, "", EventBody::Tool(call("two", ToolStatus::Running))),
     ];
-    store.load_events(&history);
+    store.load_events(&history, store.revision());
     assert!(matches!(store.phase("t"), Some(Phase::Tool { call, open: 2 }) if call.id == "three"));
     store.apply(result(7, "three"), now());
     assert!(matches!(store.phase("t"), Some(Phase::Tool { call, open: 1 }) if call.id == "two"));
@@ -280,4 +280,32 @@ fn a_list_from_before_the_link_was_lost_is_dropped() {
     assert_eq!(store.load(only_tasks(since, vec![at(10, Status::Working)]), now()), Changes::empty());
     assert!(store.stale().contains(Changes::TASKS));
     assert_eq!(mark(&store, &task_target("t")), Mark::None);
+}
+
+#[test]
+fn a_dropped_update_makes_the_list_stale() {
+    let mut store = store(vec![], vec![at(100, Status::Working)]);
+    store.apply(updated(at(101, Status::Working)), now());
+    assert_eq!(store.stale(), Changes::empty());
+    // Late, or the clock of the computer was set back: only the daemon can tell.
+    store.apply(updated(at(95, Status::Done)), now());
+    assert_eq!(store.stale(), Changes::TASKS);
+    store.load(only_tasks(store.revision(), vec![at(95, Status::Done)]), now());
+    assert_eq!(store.task("t").unwrap().status, Status::Done);
+    assert_eq!(store.stale(), Changes::empty());
+    store.apply(updated(at(96, Status::Working)), now());
+    assert_eq!(store.task("t").unwrap().status, Status::Working);
+}
+
+#[test]
+fn a_history_from_before_the_link_was_lost_is_dropped() {
+    let mut store = of_kind("claude");
+    let history = [happened("t", 1, "", EventBody::Tool(call("one", ToolStatus::Running)))];
+    let since = store.revision();
+    store.link_lost();
+    assert_eq!(store.load_events(&history, since), Changes::empty());
+    store.load(only_tasks(store.revision(), vec![at(10, Status::Working)]), now());
+    assert!(matches!(store.phase("t"), Some(Phase::Working)));
+    store.load_events(&history, store.revision());
+    assert!(matches!(store.phase("t"), Some(Phase::Tool { .. })));
 }

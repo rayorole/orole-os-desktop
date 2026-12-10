@@ -9,9 +9,17 @@ use serde::{Deserialize, Serialize};
 pub struct Seen {
     /// What is older than this counts as looked at.
     since: i64,
-    /// The time of the newest answer that was looked at.
-    bots: BTreeMap<String, i64>,
+    bots: BTreeMap<String, BotLook>,
     tasks: BTreeMap<String, TaskLook>,
+}
+
+/// How far the answers of a bot were looked at. The greater of two looks is the later one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+struct BotLook {
+    /// How often a look was undone.
+    undone: u32,
+    /// The time of the newest answer that was looked at.
+    at: i64,
 }
 
 /// How far a task was at the last look. Its times also move when nothing happened, so they cannot tell.
@@ -31,17 +39,29 @@ impl Seen {
     }
 
     pub(crate) fn bot_is_new(&self, id: &str, news: i64) -> bool {
-        news > self.bots.get(id).map_or(self.since, |seen| self.since.max(*seen))
+        news > self.bots.get(id).map_or(self.since, |look| look.at)
     }
 
     /// Whether this changed anything.
     pub(crate) fn look_at_bot(&mut self, id: &str, news: i64) -> bool {
         let new = self.bot_is_new(id, news);
         if new {
-            self.bots.insert(id.into(), news);
+            self.bots.entry(id.into()).or_default().at = news;
             self.trim();
         }
         new
+    }
+
+    /// This answer is being made, so nobody saw its end. One that is made again keeps the time it had.
+    /// Whether this changed anything.
+    pub(crate) fn undo_look_at_bot(&mut self, id: &str, answer: i64) -> bool {
+        let looked = !self.bot_is_new(id, answer);
+        if looked {
+            let look = self.bots.entry(id.into()).or_default();
+            *look = BotLook { undone: look.undone.saturating_add(1), at: answer - 1 };
+            self.trim();
+        }
+        looked
     }
 
     pub(crate) fn task_is_new(&self, id: &str, started_ms: i64, step: &str) -> bool {
@@ -66,9 +86,9 @@ impl Seen {
     /// Takes the later look of both.
     pub(crate) fn merge(&mut self, other: &Self) {
         self.since = self.since.max(other.since);
-        for (id, at) in &other.bots {
-            let held = self.bots.entry(id.clone()).or_insert(*at);
-            *held = (*held).max(*at);
+        for (id, look) in &other.bots {
+            let held = self.bots.entry(id.clone()).or_insert(*look);
+            *held = (*held).max(*look);
         }
         for (id, look) in &other.tasks {
             let held = self.tasks.entry(id.clone()).or_insert_with(|| look.clone());
@@ -81,7 +101,8 @@ impl Seen {
 
     fn trim(&mut self) {
         while self.bots.len() + self.tasks.len() > Self::MAX {
-            let bot = self.bots.iter().min_by_key(|(_, at)| **at).map(|(id, at)| (*at, id.clone()));
+            let bot =
+                self.bots.iter().min_by_key(|(_, look)| look.at).map(|(id, look)| (look.at, id.clone()));
             let task =
                 self.tasks.iter().min_by_key(|(_, look)| look.at).map(|(id, look)| (look.at, id.clone()));
             let at = match (bot, task) {

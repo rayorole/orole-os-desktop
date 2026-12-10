@@ -92,7 +92,7 @@ fn bots(store: &Store, waiting: &HashSet<&Target>) -> Vec<Row> {
     let mut rows = vec![];
     for held in store.bots.iter() {
         let target = Target::Bot(held.bot.id.clone());
-        let new = store.seen.as_ref().is_some_and(|seen| seen.bot_is_new(&held.bot.id, held.news));
+        let new = store.seen.as_ref().is_some_and(|seen| seen.bot_is_new(&held.bot.id, held.news.at));
         let mark = mark(waiting.contains(&target), new && held.failed, held.working, new);
         let row = Row { target, name: bot_name(&held.bot.name), mark, pinned: held.bot.config.pinned };
         let place = (mark != Mark::NeedsYou, !row.pinned, Reverse(held.activity()), row.name.to_lowercase());

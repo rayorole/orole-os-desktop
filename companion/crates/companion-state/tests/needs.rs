@@ -5,9 +5,9 @@ mod common;
 use common::*;
 use companion_protocol::{
     DaemonEvent, Id,
-    agents::{Question, QuestionRequest, Session, Status},
+    agents::{PermissionRequest, Question, QuestionRequest, Session, Status},
     automations::{Approval, Run, RunStatus},
-    chat::{BotAction, Message, MessageStatus, MsgPart, PartKind, Role},
+    chat::{Bot, BotAction, Message, MessagePreview, MessageStatus, MsgPart, PartKind, Role},
     policy::{Pending, PendingItems},
     sandbox::Handoff,
 };
@@ -66,7 +66,7 @@ fn every_source_is_in_the_one_list_oldest_first() {
         expires_at: Some(time(19, 9)),
     };
     let mut t = task("t", Status::NeedsYou, time(19, 0));
-    t.pending = vec![companion_protocol::agents::PermissionRequest { at: time(19, 1), ..permission("p") }];
+    t.pending = vec![PermissionRequest { at: time(19, 1), ..permission("p") }];
     t.questions = vec![question_of_task];
     let mut store = store(vec![bot("b")], vec![t]);
     store.load(approvals(store.revision(), vec![approval("r")]), ms(19, 3));
@@ -244,6 +244,7 @@ fn a_takeover_request_follows_the_last_event() {
 fn a_need_always_says_something() {
     let mut waiting = task("t", Status::NeedsYou, time(19, 0));
     waiting.questions = vec![QuestionRequest { id: "q".into(), ..QuestionRequest::default() }];
+    waiting.pending = vec![PermissionRequest { id: "p".into(), ..PermissionRequest::default() }];
     let mut store = store(vec![bot("b")], vec![waiting, task("u", Status::NeedsYou, time(19, 0))]);
     let silent = Handoff { bot_id: "b".into(), pending: true, ..Handoff::default() };
     store.apply(DaemonEvent::SandboxHandoff(silent), now());
@@ -251,6 +252,52 @@ fn a_need_always_says_something() {
         approvals(store.revision(), vec![Approval { run_id: "r".into(), ..Approval::default() }]),
         now(),
     );
-    assert_eq!(store.needs().len(), 4);
+    assert_eq!(store.needs().len(), 5);
     assert!(store.needs().iter().all(|need| !need.text.is_empty()), "{:?}", store.needs());
+}
+
+#[test]
+fn a_question_is_found_by_the_order_of_messages_and_not_by_the_clock() {
+    // The clock of the computer is set back between the first message and the second.
+    let back = |message: Message| Message { created_at: now() - 5_000, ..message };
+    let mut asked = store(vec![bot("b")], vec![]);
+    asked.apply(said(message("b", 1, Role::User, "plan it")), now());
+    asked.apply(said(back(question(2))), now());
+    assert_eq!(kinds(&asked), [&NeedKind::BotQuestion]);
+
+    let mut answered = store(vec![bot("b")], vec![]);
+    answered.apply(said(question(1)), now());
+    answered.apply(said(back(message("b", 2, Role::User, "Friday"))), now());
+    assert!(answered.needs().is_empty());
+    // The question is sent again, as after a card in it was updated.
+    answered.apply(said(question(1)), now());
+    assert!(answered.needs().is_empty());
+
+    // After a clear the numbers start again.
+    answered.apply(said(message("b", 9, Role::User, "thanks")), now());
+    answered.apply(changed("b", BotAction::Cleared), now());
+    answered.apply(said(question(2)), now());
+    assert_eq!(kinds(&answered), [&NeedKind::BotQuestion]);
+}
+
+#[test]
+fn a_fetched_list_keeps_the_text_of_a_question() {
+    let mut store = store(vec![bot("b")], vec![]);
+    let mut asked = question(1);
+    asked.parts[0].text = "a".repeat(170);
+    store.apply(said(asked.clone()), now());
+    let local = store.bot("b").unwrap().last_message.clone().unwrap();
+    assert_eq!(local.text, format!("{}…", "a".repeat(159)), "as the daemon cuts it");
+
+    let list = |at, text: &str| {
+        let last = MessagePreview { at, text: text.into(), ..local.clone() };
+        Some(vec![Bot { last_message: Some(last), ..bot("b") }])
+    };
+    let bots = list(asked.created_at, "the same message, cut in another way");
+    store.load(Snapshot { since: store.revision(), bots, ..Snapshot::default() }, now());
+    assert_eq!(store.needs()[0].text, "Which day suits you?");
+    // Another question, of which only the list tells.
+    let bots = list(asked.created_at + 9, "And which hour?");
+    store.load(Snapshot { since: store.revision(), bots, ..Snapshot::default() }, now());
+    assert_eq!(store.needs()[0].text, "And which hour?");
 }

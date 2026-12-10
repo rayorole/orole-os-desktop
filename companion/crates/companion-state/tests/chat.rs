@@ -355,3 +355,17 @@ fn a_change_of_an_old_message_does_not_hide_the_last_one() {
     store.load(Snapshot { since: 0, bots: Some(fetched), ..Snapshot::default() }, now());
     assert_eq!(store.bot("a").unwrap().last_message.as_ref().unwrap().at, now() + 60_000);
 }
+
+#[test]
+fn a_second_lost_link_does_not_hide_the_gap_of_the_first() {
+    let mut store = opened(page(1, 10, false));
+    store.link_lost();
+    store.apply(said(m(21, "live")), now());
+    store.apply(said(m(22, "live")), now());
+    store.link_lost();
+    let since = store.open_chat("a");
+    store.load_messages("a", page(22, 71, true), since);
+    assert_eq!(seqs(&store), (22..=71).collect::<Vec<_>>());
+    assert!(store.chat("a").unwrap().has_more());
+    assert_eq!(text(&store, 0), "fetched");
+}
