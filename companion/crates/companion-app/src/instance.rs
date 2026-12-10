@@ -271,7 +271,7 @@ fn tell(pipe: &[u16], what: &[u8]) -> io::Result<()> {
     let start = Instant::now();
     loop {
         // Whoever listens there cannot act as this user.
-        let flags = SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS;
+        let flags = SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS | FILE_FLAG_OVERLAPPED;
         // SAFETY: the name ends with a zero; the handle is owned at once.
         let handle = unsafe {
             let access = GENERIC_READ | GENERIC_WRITE;
@@ -280,14 +280,7 @@ fn tell(pipe: &[u16], what: &[u8]) -> io::Result<()> {
         if handle != INVALID_HANDLE_VALUE {
             // SAFETY: a new handle that nothing else owns.
             let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
-            let (mut written, mut heard, mut read) = (0, [0u8; 1], 0);
-            // SAFETY: the buffers and their lengths match.
-            let ok = unsafe {
-                let raw = handle.as_raw_handle();
-                WriteFile(raw, what.as_ptr(), what.len() as u32, &mut written, ptr::null_mut()) != 0
-                    && ReadFile(raw, heard.as_mut_ptr(), 1, &mut read, ptr::null_mut()) != 0
-            };
-            return if ok && heard == HEARD { Ok(()) } else { Err(io::Error::last_os_error()) };
+            return say(&handle, what, PATIENCE.saturating_sub(start.elapsed()));
         }
         let error = io::Error::last_os_error();
         if start.elapsed() > PATIENCE {
@@ -299,6 +292,28 @@ fn tell(pipe: &[u16], what: &[u8]) -> io::Result<()> {
         } else {
             thread::sleep(Duration::from_millis(50));
         }
+    }
+}
+
+/// Writes `what` and waits for the answer, both within `left`: a program that took the name may never answer.
+fn say(pipe: &OwnedHandle, what: &[u8], left: Duration) -> io::Result<()> {
+    let (never, done) = (event()?, event()?);
+    let io = Io { pipe: pipe.as_raw_handle(), stop: never.as_raw_handle(), done: done.as_raw_handle() };
+    let end = Instant::now() + left;
+    let left = || end.saturating_duration_since(Instant::now()).as_millis() as u32;
+    let mut heard = [0u8; 1];
+    // SAFETY: the buffers outlive the steps, which `wait` ends before it returns.
+    let said = io.wait(left(), |overlapped| unsafe {
+        WriteFile(io.pipe, what.as_ptr(), what.len() as u32, ptr::null_mut(), overlapped)
+    });
+    let answered = said.is_some()
+        && io.wait(left(), |overlapped| unsafe {
+            ReadFile(io.pipe, heard.as_mut_ptr(), 1, ptr::null_mut(), overlapped)
+        }) == Some(1);
+    if answered && heard == HEARD {
+        Ok(())
+    } else {
+        Err(io::Error::new(io::ErrorKind::TimedOut, "the first copy did not answer"))
     }
 }
 
@@ -413,6 +428,18 @@ mod tests {
         let _squatter = serve(&wide(&pipe), &user).unwrap();
         let Claim::First(one) = claim(&dir).unwrap() else { panic!("not the first copy") };
         assert!(!one.reachable, "it knows a second start cannot reach it");
+    }
+
+    #[test]
+    fn a_second_start_gives_up_on_a_program_that_takes_the_pipe_and_never_answers() {
+        let dir = folder("squatted");
+        let (_, pipe, user) = names(&dir).unwrap();
+        let _squatter = serve(&wide(&pipe), &user).unwrap();
+        let _one = first(claim(&dir).unwrap());
+        let (said, heard) = std::sync::mpsc::channel();
+        thread::spawn(move || said.send(claim(&dir).map(|_| ())));
+        let answer = heard.recv_timeout(PATIENCE + Duration::from_secs(2));
+        assert!(matches!(answer, Ok(Err(_))), "{answer:?}");
     }
 
     #[test]
