@@ -2,12 +2,14 @@
 
 use std::path::PathBuf;
 
-use companion_client::{DISCONNECTED, NOT_SENT, call};
-use companion_protocol::{DaemonEvent, Empty, RpcError, agents, chat, projects};
-use companion_state::{Changes, Snapshot};
+use companion_client::{DISCONNECTED, NOT_SENT};
+use companion_protocol::{
+    DaemonEvent, RpcError, agents, chat,
+    projects::{self, Project},
+};
 use gpui_kit::{AppContext, Context, Task};
 
-use super::{App, now_ms, rows::say};
+use super::{App, rows::say};
 
 /// A message or a code task that did not get an answer it could go on with.
 #[derive(Debug, PartialEq, Eq)]
@@ -118,27 +120,17 @@ impl App {
         })
     }
 
-    /// Makes the folder a project, or finds the project it already is. Gives its id once the list has it.
-    pub fn add_folder(&mut self, folder: PathBuf, cx: &mut Context<Self>) -> Task<Result<String, String>> {
-        let (daemon, link) = (self.daemon.clone(), self.links);
+    /// Makes the folder a project, or finds the project it already is.
+    pub fn add_folder(&mut self, folder: PathBuf, cx: &mut Context<Self>) -> Task<Result<Project, String>> {
         let path = folder.to_string_lossy().into_owned();
-        let since = self.store.revision();
-        let asked = cx.background_spawn(async move {
-            let new = projects::CreateRequest { path, ..Default::default() };
-            let project = call::<projects::Create>(&*daemon, new).await?;
-            Ok((project.id, call::<projects::List>(&*daemon, Empty {}).await.ok()))
-        });
+        let asked = self.call::<projects::Create>(projects::CreateRequest { path, ..Default::default() }, cx);
         cx.spawn(async move |this, cx| {
-            let (id, projects) = asked.await.map_err(|error| say("The folder was not added.", &error))?;
+            let project = asked.await.map_err(|error| say("The folder was not added.", &error))?;
             let _ = this.update(cx, |this, cx| {
-                if this.links == link && projects.is_some() {
-                    let changes =
-                        this.store.load(Snapshot { since, projects, ..Default::default() }, now_ms());
-                    this.loaded |= Changes::PROJECTS;
-                    this.changed(changes, cx);
-                }
+                let changes = this.store.put_project(project.clone());
+                this.changed(changes, cx);
             });
-            Ok(id)
+            Ok(project)
         })
     }
 }

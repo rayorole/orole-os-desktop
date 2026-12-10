@@ -90,6 +90,8 @@ pub struct Store {
     pub(crate) bots: Bots,
     pub(crate) tasks: Tasks,
     projects: Vec<Project>,
+    /// Saved here, with the revision: an older list does not have them yet.
+    added: Vec<(Project, u64)>,
     requests: Requests,
     needs: Vec<Need>,
     chats: Chats,
@@ -109,6 +111,7 @@ impl Default for Store {
             bots: Bots::default(),
             tasks: Tasks::default(),
             projects: vec![],
+            added: vec![],
             requests: Requests::default(),
             needs: vec![],
             chats: Chats::default(),
@@ -219,6 +222,10 @@ impl Store {
         }
         if let Some(projects) = snapshot.projects {
             self.projects = projects;
+            self.added.retain(|(_, at)| *at > since);
+            for (project, _) in self.added.clone() {
+                self.show_project(project);
+            }
             changes |= self.loaded(List::Projects, since);
         }
         if let Some(pending) = snapshot.pending {
@@ -307,6 +314,21 @@ impl Store {
         let put = since >= self.linked_at && self.bots.put(bot, since, self.revision);
         let changes = if put { Changes::BOTS } else { Changes::empty() };
         changes | self.find_needs()
+    }
+
+    /// Takes the answer to a save: the project is there before the list is fetched again.
+    pub fn put_project(&mut self, project: Project) -> Changes {
+        self.revision += 1;
+        self.added.retain(|(added, _)| added.id != project.id);
+        self.added.push((project.clone(), self.revision));
+        self.stale.insert(List::Projects, self.revision);
+        self.show_project(project);
+        Changes::PROJECTS
+    }
+
+    fn show_project(&mut self, project: Project) {
+        self.projects.retain(|held| held.id != project.id);
+        self.projects.insert(0, project);
     }
 
     /// Starts to keep the messages of a chat. Fetch its newest page and give it back with the returned revision.

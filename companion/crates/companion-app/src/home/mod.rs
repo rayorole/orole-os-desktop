@@ -3,6 +3,7 @@
 mod choices;
 mod glass;
 mod models;
+mod pick;
 mod pool;
 mod scene;
 mod send;
@@ -22,6 +23,7 @@ use crate::{
     ui::{Draft, DraftEvent, Logo, Mark, MessageBox, State, theme},
 };
 use models::Model;
+use pick::Pick;
 use scene::{Glass, Scene};
 use send::Sent;
 
@@ -33,9 +35,10 @@ pub struct Home {
     draft: Entity<Draft>,
     scene: Entity<Scene>,
     glass: Rc<Cell<Glass>>,
-    /// What was chosen for what is sent next. `None` is what was used last, or the default.
-    bot: Option<String>,
-    project: Option<String>,
+    /// For what is sent next. `None` when there is nothing to choose from.
+    bot: Option<Pick>,
+    project: Option<Pick>,
+    /// Chosen for that only. `None` is the default.
     model: Option<Model>,
     full_access: Option<bool>,
     /// It is the page on screen.
@@ -50,8 +53,8 @@ pub struct Home {
     problem: Option<SharedString>,
     /// No account is signed in, so the box makes room for the choice of one.
     signed_out: bool,
-    /// The account that is being signed in to.
-    signing_in: Option<String>,
+    /// The account that is being signed in to. Without the task, the service stops waiting for it.
+    signing_in: Option<(String, Task<()>)>,
     _follow: [Subscription; 3],
 }
 
@@ -143,6 +146,7 @@ impl Home {
         let app = self.app.read(cx);
         let still = app.ui().home_scene != HomeScene::Alive;
         self.scene.update(cx, |scene, cx| scene.set_still(still, cx));
+        self.settle(cx);
         if self.here && self.app.read(cx).start() == Start::Task {
             // Only a code task needs them, and asking takes a while.
             self.app.update(cx, |app, cx| {
@@ -177,7 +181,8 @@ impl Home {
         let said = match (&self.problem, self.slow.as_ref().is_some_and(|(slow, _)| *slow)) {
             (Some(problem), _) => Some(problem_note(problem.clone(), cx)),
             (None, true) => Some(busy_note(if task { "Starting the code task" } else { "Sending" }, cx)),
-            (None, false) => None,
+            (None, false) if self.sending => None,
+            (None, false) => self.gone(cx).map(|gone| problem_note(gone.into(), cx)),
         };
         let text = MessageBox::new(&self.draft).large().left(self.kind(cx));
         let text = if let Some(model) = model { text.right(model) } else { text };

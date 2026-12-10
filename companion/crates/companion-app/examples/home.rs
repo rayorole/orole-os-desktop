@@ -1,16 +1,19 @@
 //! Home and New bot, without a service: `cargo run -p companion-app --example home -- dark task`.
 //! `dark` is the mode and `task` starts with a code task. `still` and `off` are the settings of the scene.
 //! `empty` has no bots or projects, `out` no account, `broken` refuses everything, and `slow` never answers.
+//! After four seconds `gone` loses the first bot and project, and `late` refuses what was sent.
 //! `front` moves as if the window is in front. Only a build with debug assertions does that.
 #![windows_subsystem = "windows"]
+
+use std::time::Duration;
 
 use companion_app::{
     app::{App, Start},
     shell, ui,
 };
-use companion_client::Fake;
+use companion_client::{ClientEvent, Fake};
 use companion_protocol::{
-    Method, RpcError, agents, automations, chat, llm, policy, projects, sandbox, settings,
+    DaemonEvent, Method, RpcError, agents, automations, chat, llm, policy, projects, sandbox, settings,
 };
 use serde_json::{Value, json};
 
@@ -97,7 +100,7 @@ fn main() {
         refuse::<agents::Start>(&fake);
         refuse::<chat::BotsSave>(&fake);
         refuse::<llm::CliInstall>(&fake);
-    } else if has("slow") {
+    } else if has("slow") || has("late") {
         fake.hold::<chat::Send>();
         fake.hold::<agents::Start>();
     } else {
@@ -112,6 +115,7 @@ fn main() {
         fake.on::<chat::BotsSave>(|bot| Ok(json!({ "id": "b9", "name": bot["name"], "config": {} })));
     }
 
+    let (gone, late, after) = (has("gone"), has("late"), fake.clone());
     gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
         gpui_kit::init(cx);
         ui::init(cx);
@@ -120,5 +124,20 @@ fn main() {
         app.update(cx, |app, cx| app.go_home(start, cx));
         cx.on_window_closed(|cx, _| cx.quit()).detach();
         shell::open(app, cx).detach();
+        cx.spawn(async move |cx| {
+            cx.background_executor().timer(Duration::from_secs(4)).await;
+            if late {
+                refuse::<chat::Send>(&after);
+                after.on::<agents::Start>(|_| Err(RpcError::new("timeout", "call timed out")));
+            }
+            if gone {
+                after.on::<projects::List>(|_| Ok(projects().as_array().unwrap()[1..].into()));
+                let bot = json!({ "id": "b1", "action": "archived" });
+                for (topic, data) in [("chat.bot", bot), ("projects.changed", json!({ "projectId": "p1" }))] {
+                    after.push(ClientEvent::Daemon(DaemonEvent::parse(topic, data).unwrap()));
+                }
+            }
+        })
+        .detach();
     });
 }

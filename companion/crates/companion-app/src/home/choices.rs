@@ -13,6 +13,7 @@ use serde::Deserialize;
 use super::{
     Home,
     models::{self, Model},
+    pick::Pick,
 };
 use crate::{
     app::{Accounts, App, Route, Start, now_ms},
@@ -20,6 +21,12 @@ use crate::{
 };
 
 const WAIT: &str = "Wait until this is sent.";
+pub(super) const NO_BOT: &str = "Make a bot first, or choose Code task.";
+pub(super) const NO_PROJECT: &str = "Add the folder to work in first.";
+
+/// What has to be there before one can be chosen.
+pub(super) const BOTS: Changes = Changes::BOTS.union(Changes::SETTINGS);
+pub(super) const PROJECTS: Changes = Changes::PROJECTS.union(Changes::SETTINGS);
 
 /// The bots as the sidebar has them: their ids and names.
 fn bots(app: &App) -> Vec<(String, String)> {
@@ -37,6 +44,12 @@ fn projects(app: &App) -> Vec<&Project> {
     let mut projects: Vec<_> = app.store().projects().iter().filter(local).collect();
     projects.sort_by_key(|project| Reverse(project.last_opened));
     projects
+}
+
+/// The ids and names of the projects that still have their folder.
+fn folders(app: &App) -> Vec<(String, String)> {
+    let there = projects(app).into_iter().filter(|project| !project.missing);
+    there.map(|project| (project.id.clone(), project_name(project))).collect()
 }
 
 fn project_name(project: &Project) -> String {
@@ -71,34 +84,53 @@ fn change(
 }
 
 impl Home {
-    /// The chosen one, the last one, or the first.
-    pub(super) fn chosen_bot(&self, cx: &Cx) -> Option<(String, String)> {
+    /// After the lists changed. What was used last is in the settings, so before those nothing is chosen.
+    pub(super) fn settle(&mut self, cx: &Cx) {
         let app = self.app.read(cx);
-        let mut bots = bots(app);
-        let find = |id: &str| bots.iter().position(|(each, _)| each == id);
-        let chosen = self.bot.as_deref().and_then(find).or_else(|| find(&app.ui().last_bot)).unwrap_or(0);
-        (chosen < bots.len()).then(|| bots.swap_remove(chosen))
+        let written = !self.draft.read(cx).text(cx).trim().is_empty();
+        if app.loaded(BOTS) {
+            self.bot = Pick::follow(self.bot.take(), &bots(app), &app.ui().last_bot, written);
+        }
+        if app.loaded(PROJECTS) {
+            let last = &app.ui().last_project;
+            self.project = Pick::follow(self.project.take(), &folders(app), last, written);
+        }
     }
 
-    /// The chosen one, the last one, or the one used last in Orole OS. Its folder is there.
-    pub(super) fn chosen_project<'a>(&self, cx: &'a Cx) -> Option<&'a Project> {
+    /// What the owner meant and cannot have any more, and what to do.
+    pub(super) fn gone(&self, cx: &Cx) -> Option<String> {
         let app = self.app.read(cx);
-        let there: Vec<_> = projects(app).into_iter().filter(|project| !project.missing).collect();
-        let find = |id: &str| there.iter().find(|project| project.id == id);
-        let chosen = self.project.as_deref().and_then(find).or_else(|| find(&app.ui().last_project));
-        chosen.or(there.first()).copied()
+        let (name, next) = match app.start() {
+            Start::Bot => {
+                let bot = self.bot.as_ref().filter(|bot| bot.gone)?;
+                (bot.name.as_str(), if bots(app).is_empty() { NO_BOT } else { "Choose another bot." })
+            }
+            Start::Task => match self.project.as_ref().filter(|project| project.gone) {
+                Some(project) if folders(app).is_empty() => (project.name.as_str(), NO_PROJECT),
+                Some(project) => (project.name.as_str(), "Choose another project."),
+                None => {
+                    let others = !models::all(app.agents()?.as_ref().ok()?).is_empty();
+                    let model = self.model.as_ref().filter(|_| others && self.chosen_model(cx).is_none())?;
+                    (model.label(), "Choose another model.")
+                }
+            },
+        };
+        Some(format!("{name} is not there any more. {next}"))
     }
 
-    /// `None` while the service looks for them, and when there is none.
+    /// `None` while the service looks for them, when there is none, and when the chosen one is gone.
     pub(super) fn chosen_model(&self, cx: &Cx) -> Option<Model> {
         let app = self.app.read(cx);
         let agents = app.agents()?.as_ref().ok()?;
+        if let Some(chosen) = &self.model {
+            let same = |model: &Model| (&model.agent, &model.id) == (&chosen.agent, &chosen.id);
+            return models::all(agents).into_iter().find(same);
+        }
         let signed_in: &[String] = match app.accounts() {
             Accounts::Ready(ids) => ids,
             _ => &[],
         };
-        let chosen = self.model.clone().filter(|model| models::all(agents).contains(model));
-        chosen.or_else(|| models::first(agents, signed_in))
+        models::first(agents, signed_in)
     }
 
     /// Why the next code task cannot have full access.
@@ -137,8 +169,8 @@ impl Home {
     pub(super) fn strip(&self, cx: &Context<Self>) -> Div {
         let app = self.app.read(cx);
         let chips = match app.start() {
-            Start::Bot if app.loaded(Changes::BOTS) => vec![self.bot_menu(cx)],
-            Start::Task if app.loaded(Changes::PROJECTS) => {
+            Start::Bot if app.loaded(BOTS) => vec![self.bot_menu(cx)],
+            Start::Task if app.loaded(PROJECTS) => {
                 vec![self.project_menu(cx), self.access_menu(cx)]
             }
             _ => vec![],
@@ -149,7 +181,7 @@ impl Home {
     }
 
     fn bot_menu(&self, cx: &Context<Self>) -> AnyElement {
-        let Some((id, name)) = self.chosen_bot(cx) else {
+        let Some(chosen) = self.bot.clone().filter(|_| !bots(self.app.read(cx)).is_empty()) else {
             let app = self.app.clone();
             return Button::chip("new-bot", "Make your first bot")
                 .small()
@@ -158,19 +190,26 @@ impl Home {
                 .into_any_element();
         };
         let shape = |app: &App, id: &str, size| app.store().bot(id).map(|bot| BotShape::new(bot, px(size)));
-        let button = chip("bot", "Bot", name).small().disabled(self.sending);
-        let button = match shape(self.app.read(cx), &id, 12.) {
-            Some(shape) => button.lead(shape),
-            None => button,
+        let button = if chosen.gone {
+            Button::chip("bot", "Choose a bot")
+        } else {
+            let button = chip("bot", "Bot", &chosen.name);
+            match shape(self.app.read(cx), &chosen.id, 12.) {
+                Some(shape) => button.lead(shape),
+                None => button,
+            }
         };
+        let button = button.small().disabled(self.sending);
         let (app, home) = (self.app.clone(), cx.entity());
         Menu::new("bots", button, move |_, cx| {
             let app = app.read(cx);
             let item = |(bot, name): (String, String)| {
-                let checked = bot == id;
+                let checked = bot == chosen.id;
                 let lead = shape(app, &bot, 14.);
                 let about = app.store().bot(&bot).map(|bot| bot.description.trim().to_owned());
-                let item = MenuItem::new(name, change(&home, move |home, _, _| home.bot = Some(bot.clone())));
+                let pick = Pick::by_owner(bot, name.clone());
+                let item =
+                    MenuItem::new(name, change(&home, move |home, _, _| home.bot = Some(pick.clone())));
                 let item = item.checked(checked);
                 let item = if let Some(lead) = lead { item.lead(lead) } else { item };
                 match about.as_deref().and_then(|about| about.lines().next()) {
@@ -185,7 +224,7 @@ impl Home {
 
     fn project_menu(&self, cx: &Context<Self>) -> AnyElement {
         let home = cx.entity();
-        let Some(project) = self.chosen_project(cx) else {
+        let Some(chosen) = self.project.clone().filter(|_| !folders(self.app.read(cx)).is_empty()) else {
             return Button::chip("add-folder", "Add a folder")
                 .small()
                 .with_icon(Icon::Plus)
@@ -193,22 +232,24 @@ impl Home {
                 .on_click(move |_, window, cx| change(&home, Self::pick_folder)(window, cx))
                 .into_any_element();
         };
-        let (app, id) = (self.app.clone(), project.id.clone());
-        let button = chip("project", "Project", project_name(project))
-            .small()
-            .with_icon(Icon::Folder)
-            .disabled(self.sending);
+        let app = self.app.clone();
+        let button = if chosen.gone {
+            Button::chip("project", "Choose a project")
+        } else {
+            chip("project", "Project", &chosen.name)
+        };
+        let button = button.small().with_icon(Icon::Folder).disabled(self.sending);
         Menu::new("projects", button, move |_, cx| {
             let quiet = theme(cx).muted;
             let projects = projects(app.read(cx));
             let same = |name: &str| projects.iter().filter(|each| project_name(each) == name).count() > 1;
             let item = |project: &&Project| {
-                let (name, of) = (project_name(project), project.id.clone());
-                let twice = same(&name);
+                let name = project_name(project);
+                let (twice, pick) = (same(&name), Pick::by_owner(project.id.clone(), name.clone()));
                 let item =
-                    MenuItem::new(name, change(&home, move |home, _, _| home.project = Some(of.clone())))
+                    MenuItem::new(name, change(&home, move |home, _, _| home.project = Some(pick.clone())))
                         .lead(icon(Icon::Folder).text_color(quiet))
-                        .checked(project.id == id);
+                        .checked(project.id == chosen.id);
                 let item = if twice { item.detail(project.path.clone()) } else { item };
                 if project.missing { item.disabled("This folder is not there any more.") } else { item }
             };
@@ -244,7 +285,9 @@ impl Home {
             };
             let _ = this.update(cx, |this, cx| {
                 match added {
-                    Ok(project) => this.project = Some(project),
+                    Ok(project) => {
+                        this.project = Some(Pick::by_owner(project.id.clone(), project_name(&project)));
+                    }
                     Err(problem) => this.problem = Some(problem.into()),
                 }
                 cx.notify();
@@ -259,7 +302,7 @@ impl Home {
         let button = button.small().with_icon(Icon::Shield).disabled(self.sending);
         Menu::new("accesses", button, move |_, _| {
             let ask = MenuItem::new("Ask first", change(&home, |home, _, _| home.full_access = Some(false)))
-                .detail("Asks before risky steps.")
+                .detail("Reads freely, asks before changing anything.")
                 .checked(!full);
             let free = change(&home, move |_, window, cx| {
                 if !full {
@@ -276,20 +319,26 @@ impl Home {
     pub(super) fn model_menu(&self, cx: &Context<Self>) -> AnyElement {
         let chosen = self.chosen_model(cx);
         let app = self.app.read(cx);
-        let Some(chosen) = chosen else {
+        let others = app.agents().and_then(|agents| agents.as_ref().ok()).map(|agents| models::all(agents));
+        if chosen.is_none() && others.is_none_or(|others| others.is_empty()) {
             let why = match app.agents() {
                 None => "Looking for models",
                 Some(Ok(_)) => "No AI for code tasks is installed on this PC.",
                 Some(Err(_)) => "The models could not be read. Send tries again.",
             };
             return Button::chip("model", "Model").disabled(true).hint(why).into_any_element();
-        };
+        }
         let (app, home) = (self.app.clone(), cx.entity());
-        let button = chip("model", "Model", chosen.label()).disabled(self.sending);
+        let button = match &chosen {
+            Some(model) => chip("model", "Model", model.label()),
+            None => Button::chip("model", "Choose a model"),
+        };
+        let button = button.disabled(self.sending);
         Menu::new("models", button, move |_, cx| {
             let agents = app.read(cx).agents().and_then(|agents| agents.clone().ok());
             let item = |model: Model| {
-                let (name, agent, checked) = (model.name.clone(), model.agent_name.clone(), model == chosen);
+                let (name, agent, checked) =
+                    (model.name.clone(), model.agent_name.clone(), Some(&model) == chosen.as_ref());
                 let choose = change(&home, move |home, _, _| home.model = Some(model.clone()));
                 let item = MenuItem::new(name.clone(), choose).checked(checked);
                 if name == agent { item } else { item.detail(agent) }

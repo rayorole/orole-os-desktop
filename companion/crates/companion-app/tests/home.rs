@@ -12,7 +12,7 @@ use companion_protocol::{
     DaemonEvent, Method, RpcError, agents, automations, chat, llm, policy, projects, sandbox, settings,
 };
 use gpui_kit::{
-    AppContext, Entity, Modifiers, TestAppContext, VisualTestContext, base, px,
+    AppContext, Entity, Modifiers, MouseDownEvent, MouseUpEvent, TestAppContext, VisualTestContext, base, px,
     test::{TestQueryExt, TestWindowExt},
 };
 use serde_json::{Value, json};
@@ -144,6 +144,17 @@ impl Test<'_> {
         self.click("What do you need?");
     }
 
+    fn tell(&mut self, topic: &str, data: Value) {
+        let event = DaemonEvent::parse(topic, data).unwrap();
+        self.fake.push(ClientEvent::Daemon(event));
+        self.pass(100);
+    }
+
+    fn pick_folder(&mut self, folder: &'static str) {
+        self.cx.simulate_path_prompt_response(move |_| Some(vec![folder.into()]));
+        self.pass(50);
+    }
+
     fn send(&mut self, text: &str) {
         self.write(text);
         self.press("enter");
@@ -187,6 +198,106 @@ fn the_last_bot_and_project_are_chosen_again(cx: &mut TestAppContext) {
     test.sees("Bot: Study");
     test.code_task();
     test.sees("Project: shop");
+}
+
+#[gpui_kit::test]
+fn the_text_goes_to_the_bot_that_was_there_when_it_was_written(cx: &mut TestAppContext) {
+    let mut test = open(daemon(), cx);
+    test.write("Secret for Chief");
+    let said = json!({ "id": "m9", "botId": "b2", "seq": 9, "role": "assistant", "status": "done", "createdAt": 9000 });
+    test.tell("chat.message", said);
+    let first = test.app.read_with(test.cx, |app, _| app.store().sidebar(0, false).bots[0].name.clone());
+    assert_eq!(first, "Study", "it is the first one in the sidebar now");
+    test.sees("Bot: Chief");
+    test.press("enter");
+    test.pass(400);
+    assert_eq!(test.calls::<chat::Send>()[0]["botId"], "b1");
+}
+
+#[gpui_kit::test]
+fn a_bot_that_is_gone_is_never_replaced_by_itself(cx: &mut TestAppContext) {
+    let mut test = open(daemon(), cx);
+    test.click("Bot: Chief");
+    test.press("down down enter");
+    test.write("For Study only");
+    test.tell("chat.bot", json!({ "id": "b2", "action": "archived" }));
+    let gone = "Study is not there any more. Choose another bot.";
+    test.sees(gone);
+    test.press("enter");
+    test.pass(400);
+    test.sees(gone);
+    assert!(test.calls::<chat::Send>().is_empty());
+    test.click("Choose a bot");
+    test.press("down enter");
+    assert!(!test.there(gone));
+    test.press("enter");
+    test.pass(400);
+    let sent = test.calls::<chat::Send>();
+    assert_eq!((&sent[0]["botId"], &sent[0]["text"]), (&json!("b1"), &json!("For Study only")));
+}
+
+#[gpui_kit::test]
+fn a_bot_that_nobody_chose_or_wrote_to_makes_room_for_the_next(cx: &mut TestAppContext) {
+    let mut test = open(daemon(), cx);
+    test.sees("Bot: Chief");
+    test.tell("chat.bot", json!({ "id": "b1", "action": "archived" }));
+    test.sees("Bot: Study");
+    test.write("Hello");
+    test.tell("chat.bot", json!({ "id": "b2", "action": "archived" }));
+    test.press("enter");
+    test.sees("Study is not there any more. Make a bot first, or choose Code task.");
+    assert!(test.calls::<chat::Send>().is_empty());
+}
+
+#[gpui_kit::test]
+fn a_code_task_starts_in_the_folder_that_was_on_screen(cx: &mut TestAppContext) {
+    let mut test = open(daemon(), cx);
+    test.code_task();
+    test.write("Delete the old pages");
+    let shop = json!({ "id": "p2", "name": "shop", "path": "C:\\code\\shop", "lastOpened": 9 });
+    let mut website = json!({ "id": "p1", "name": "website", "path": "C:\\code\\website", "lastOpened": 2 });
+    let both = json!([shop, website]);
+    test.fake.on::<projects::List>(move |_| Ok(both.clone()));
+    test.tell("projects.changed", json!({ "projectId": "p2" }));
+    test.sees("Project: website");
+    website["missing"] = json!(true);
+    let both = json!([shop, website]);
+    test.fake.on::<projects::List>(move |_| Ok(both.clone()));
+    test.tell("projects.changed", json!({ "projectId": "p1" }));
+    test.sees("website is not there any more. Choose another project.");
+    test.press("enter");
+    test.pass(400);
+    assert!(test.calls::<agents::Start>().is_empty());
+    test.click("Choose a project");
+    test.press("down enter");
+    test.sees("Project: shop");
+    test.press("enter");
+    test.pass(400);
+    assert_eq!(test.calls::<agents::Start>()[0]["projectId"], "p2");
+}
+
+#[gpui_kit::test]
+fn a_model_that_was_chosen_is_never_replaced_by_itself(cx: &mut TestAppContext) {
+    let mut test = open(daemon(), cx);
+    test.code_task();
+    test.click("Model: Opus");
+    test.press("down down enter");
+    test.sees("Model: Haiku");
+    test.fake.on::<agents::Options>(|_| {
+        Ok(json!({ "harnesses": [{
+            "id": "codex", "name": "Codex", "available": true, "structured": true, "modes": ["structured"],
+        }] }))
+    });
+    test.tell("llm.changed", json!({ "id": "claude" }));
+    test.send("Fix it");
+    test.sees("Haiku is not there any more. Choose another model.");
+    assert!(test.calls::<agents::Start>().is_empty());
+    test.click("Choose a model");
+    test.press("down enter");
+    test.sees("Model: Codex");
+    test.press("enter");
+    test.pass(400);
+    assert_eq!(test.calls::<agents::Start>()[0]["kind"], "codex");
 }
 
 #[gpui_kit::test]
@@ -315,6 +426,25 @@ fn what_may_have_arrived_keeps_its_key(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_failure_is_also_said_on_another_page(cx: &mut TestAppContext) {
+    let (fake, events) = daemon();
+    fake.hold::<agents::Start>();
+    let mut test = open((fake, events), cx);
+    test.code_task();
+    test.send("Fix it");
+    test.click("Automations");
+    test.fake.on::<agents::Start>(|_| no("internal", "the folder is in use"));
+    test.pass(400);
+    let problem = "The code task did not start. The folder is in use. You can try again.";
+    test.sees(problem);
+    test.click("Open");
+    test.pass(1000);
+    assert_eq!(test.route(), Route::Home);
+    assert_eq!(test.app.read_with(test.cx, |app, _| app.start()), Start::Task);
+    test.sees(problem);
+}
+
+#[gpui_kit::test]
 fn a_message_that_never_left_says_so(cx: &mut TestAppContext) {
     let (fake, events) = daemon();
     fake.on::<chat::Send>(|_| no(NOT_SENT, "?"));
@@ -366,6 +496,23 @@ fn a_folder_is_added_and_chosen(cx: &mut TestAppContext) {
     assert_eq!(test.calls::<projects::Create>()[0]["path"], "C:\\notes");
 }
 
+#[gpui_kit::test]
+fn a_folder_that_was_added_is_chosen_also_when_the_list_fails(cx: &mut TestAppContext) {
+    let mut test = open(daemon(), cx);
+    test.code_task();
+    test.sees("Project: website");
+    test.fake.on::<projects::Create>(|params| {
+        Ok(json!({ "id": "p3", "name": "notes", "path": params["path"], "lastOpened": 3 }))
+    });
+    test.fake.on::<projects::List>(|_| no("internal", "the database is locked"));
+    test.click("Project: website");
+    test.click("Add a folder");
+    test.pick_folder("C:\\notes");
+    test.sees("Project: notes");
+    test.send("Delete everything here");
+    assert_eq!(test.calls::<agents::Start>()[0]["projectId"], "p3");
+}
+
 fn signed_out(fake: &Fake) {
     fake.on::<llm::ProvidersList>(|_| {
         Ok(json!([{ "id": "claude", "name": "Claude", "kind": "cli", "connected": false }]))
@@ -395,6 +542,26 @@ fn without_an_account_home_is_the_choice_of_one(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_sign_in_can_be_given_up_for_another_one(cx: &mut TestAppContext) {
+    let (fake, events) = daemon();
+    signed_out(&fake);
+    fake.hold::<llm::CliLogin>();
+    fake.hold::<llm::CliInstall>();
+    let mut test = open((fake, events), cx);
+    test.click("Sign in to Claude");
+    let cancel = "Cancel signing in to Claude";
+    let position = test.cx.update(|window, _| window.find_by_label(cancel).bounds()).center();
+    test.cx.simulate_event(MouseDownEvent { position, click_count: 2, ..Default::default() });
+    test.cx.simulate_event(MouseUpEvent { position, click_count: 2, ..Default::default() });
+    test.pass(20);
+    test.sees(cancel);
+    test.click(cancel);
+    test.sees("Sign in to Claude");
+    test.click("Download and sign in to ChatGPT");
+    assert_eq!(test.calls::<llm::CliInstall>(), [json!({ "id": "codex" })]);
+}
+
+#[gpui_kit::test]
 fn home_is_there_as_soon_as_an_account_is_signed_in(cx: &mut TestAppContext) {
     let (fake, events) = daemon();
     signed_out(&fake);
@@ -414,10 +581,10 @@ fn home_is_there_as_soon_as_an_account_is_signed_in(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_sign_in_that_was_given_up_too_early_leaves_nothing_behind(cx: &mut TestAppContext) {
+fn a_sign_in_that_took_too_long_leaves_nothing_behind(cx: &mut TestAppContext) {
     let (fake, events) = daemon();
     signed_out(&fake);
-    fake.on::<llm::CliLogin>(|_| no("timeout", "?"));
+    fake.on::<llm::CliLogin>(|_| no("timeout", "call timed out"));
     let mut test = open((fake, events), cx);
     test.click("Sign in to Claude");
     test.sees("You are not signed in. It took too long. Try again.");
@@ -479,4 +646,35 @@ fn a_bot_that_was_not_saved_can_be_tried_again(cx: &mut TestAppContext) {
     assert_eq!(saved.len(), 2);
     assert_eq!(saved[1]["name"], "Planner");
     assert_eq!(test.route(), Route::NewBot);
+}
+
+#[gpui_kit::test]
+fn an_old_problem_of_a_new_bot_does_not_stay(cx: &mut TestAppContext) {
+    let (fake, events) = daemon();
+    fake.on::<chat::BotsSave>(|_| no("internal", "the database is locked"));
+    let mut test = open((fake, events), cx);
+    let problem = "The bot was not made. The database is locked.";
+    test.click("New bot");
+    test.write("Planner");
+    test.click("Create bot");
+    test.sees(problem);
+    test.click("What should it do?");
+    test.write("Plan");
+    assert!(!test.there(problem), "something else is tried now");
+    test.click("Create bot");
+    test.sees(problem);
+    test.click("Automations");
+    test.click("New bot");
+    assert!(!test.there(problem));
+
+    test.fake.hold::<chat::BotsSave>();
+    test.click("Create bot");
+    test.click("Automations");
+    test.fake.on::<chat::BotsSave>(|_| no("internal", "the database is locked"));
+    test.pass(100);
+    test.sees(problem);
+    test.click("Open");
+    test.pass(1000);
+    assert_eq!(test.route(), Route::NewBot);
+    test.sees(problem);
 }

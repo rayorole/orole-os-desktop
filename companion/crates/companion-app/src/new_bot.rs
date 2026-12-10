@@ -1,8 +1,8 @@
 //! New bot: its name and what it does. Everything else comes later, in the settings of the bot.
 
 use gpui_kit::{
-    AppContext, Context, Div, Entity, Focusable, InteractiveElement, IntoElement, ParentElement, Render,
-    Role, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
+    App as Cx, AppContext, Context, Div, Entity, Focusable, InteractiveElement, IntoElement, ParentElement,
+    Render, Role, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
     base::TestSupportExt,
     component::input::{InputEvent, InputState, TextareaState},
     div, px,
@@ -11,7 +11,7 @@ use gpui_kit::{
 use crate::{
     app::{App, AppEvent, Route},
     pages::page,
-    ui::{Button, Field, theme},
+    ui::{Button, Field, Toast, theme},
 };
 
 /// The most the service takes.
@@ -25,6 +25,8 @@ pub struct NewBot {
     wrong: Option<&'static str>,
     saving: bool,
     problem: Option<SharedString>,
+    /// It is the page on screen.
+    here: bool,
     _follow: [Subscription; 3],
 }
 
@@ -38,13 +40,19 @@ impl NewBot {
         });
         let follow = [
             cx.subscribe_in(&app, window, |this, app, event, window, cx| {
-                if *event == AppEvent::Route && *app.read(cx).route() == Route::NewBot {
+                if *event != AppEvent::Route {
+                    return;
+                }
+                let was_here = std::mem::replace(&mut this.here, *app.read(cx).route() == Route::NewBot);
+                if this.here {
                     this.name.focus_handle(cx).focus(window, cx);
+                } else if was_here {
+                    this.problem = None;
                 }
             }),
             cx.subscribe_in(&name, window, |this, _, event, window, cx| match event {
                 InputEvent::Change => {
-                    this.wrong = None;
+                    (this.wrong, this.problem) = (None, None);
                     cx.notify();
                 }
                 InputEvent::PressEnter { secondary: true, .. } => this.create(window, cx),
@@ -53,11 +61,16 @@ impl NewBot {
             }),
             cx.subscribe_in(&work, window, |this, _, event, window, cx| match event {
                 InputEvent::PressEnter { secondary: true, .. } => this.create(window, cx),
+                InputEvent::Change => {
+                    this.problem = None;
+                    cx.notify();
+                }
                 InputEvent::Focus | InputEvent::Blur => cx.notify(),
-                _ => {}
+                InputEvent::PressEnter { .. } => {}
             }),
         ];
-        Self { app, name, work, wrong: None, saving: false, problem: None, _follow: follow }
+        let here = *app.read(cx).route() == Route::NewBot;
+        Self { app, name, work, wrong: None, saving: false, problem: None, here, _follow: follow }
     }
 
     fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -85,11 +98,21 @@ impl NewBot {
                 cx.notify();
                 match made {
                     Ok(id) => this.open(id, window, cx),
-                    Err(problem) => this.problem = Some(problem.into()),
+                    Err(problem) => this.failed(problem, cx),
                 }
             });
         })
         .detach();
+    }
+
+    /// Everything that was typed stays.
+    fn failed(&mut self, problem: String, cx: &mut Context<Self>) {
+        if !self.here {
+            let app = self.app.clone();
+            let open = move |_: &mut Window, cx: &mut Cx| app.update(cx, |app, cx| app.go(Route::NewBot, cx));
+            Toast::problem(problem.clone()).action("Open", open).show(cx);
+        }
+        self.problem = Some(problem.into());
     }
 
     fn open(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {

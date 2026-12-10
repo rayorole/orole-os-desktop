@@ -8,8 +8,9 @@ use companion_protocol::{
     agents::{ReviewState, Session, Status},
     chat::{Bot, BotAction, BotConfig, MessageStatus, Role, RunState},
     policy::PendingItems,
+    projects::Project,
 };
-use companion_state::{Changes, HeldOrder, Mark, Store, Target};
+use companion_state::{Changes, HeldOrder, Mark, Snapshot, Store, Target};
 
 fn pinned(mut bot: Bot) -> Bot {
     bot.config = BotConfig { pinned: true, ..BotConfig::default() };
@@ -334,4 +335,28 @@ fn order_is_held_under_the_pointer() {
     let released = order.arrange(sidebar(&store));
     assert_eq!(released, sidebar(&store));
     assert_eq!(ids(&released.bots), ["c", "b"]);
+}
+
+#[test]
+fn a_project_that_was_just_added_stays_when_an_older_list_arrives() {
+    let mut store = store(vec![], vec![]);
+    let names = |store: &Store| store.projects().iter().map(|one| one.name.clone()).collect::<Vec<_>>();
+    let list = |store: &mut Store, since, projects| {
+        store.load(Snapshot { since, projects: Some(projects), ..Snapshot::default() }, now());
+    };
+    let since = store.revision();
+    list(&mut store, since, vec![project("web")]);
+    assert_eq!(store.put_project(project("notes")), Changes::PROJECTS);
+    assert_eq!(names(&store), ["notes", "web"]);
+    assert_eq!(store.stale(), Changes::PROJECTS);
+    list(&mut store, since, vec![project("web")]);
+    assert_eq!(names(&store), ["notes", "web"]);
+    assert_eq!(store.stale(), Changes::PROJECTS);
+    store.put_project(Project { name: "Notes".into(), ..project("notes") });
+    assert_eq!(names(&store), ["Notes", "web"]);
+
+    let since = store.revision();
+    list(&mut store, since, vec![project("web")]);
+    assert_eq!(names(&store), ["web"], "this list is newer");
+    assert_eq!(store.stale(), Changes::empty());
 }

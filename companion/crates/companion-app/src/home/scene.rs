@@ -24,6 +24,9 @@ const WIDE: f32 = 8.;
 const HIGH: f32 = 13.;
 const SIZE: Pixels = px(12.);
 const FPS: f32 = 20.;
+/// A wider scene has more to draw, so it gets fewer frames.
+const WIDE_SCENE: f32 = 1300.;
+const WIDE_FPS: f32 = 16.;
 const IDLE: Duration = Duration::from_secs(60);
 
 /// From thin to dense, then the three of the surface.
@@ -171,7 +174,7 @@ impl Scene {
             self.moved = None;
             return self.pool.pause();
         }
-        motion::beat(FPS, window, cx);
+        motion::beat(if self.at.width > WIDE_SCENE { WIDE_FPS } else { FPS }, window, cx);
         let passed = self.moved.map_or(0., |moved| (now - moved).as_secs_f32().min(0.1));
         self.pool.step(passed, &self.at);
         self.moved = Some(now);
@@ -393,8 +396,14 @@ mod tests {
     #[gpui_kit::test]
     fn it_moves_at_its_own_pace(cx: &mut TestAppContext) {
         let (scene, cx) = open(cx);
-        let drawn = frames(&scene, 1000, cx);
-        assert!((15..=21).contains(&drawn), "{drawn}");
+        cx.simulate_resize(gpui_kit::size(px(1040.), px(800.)));
+        frames(&scene, 100, cx);
+        let drawn = frames(&scene, 3000, cx);
+        assert!((54..=61).contains(&drawn), "{drawn}");
+        cx.simulate_resize(gpui_kit::size(px(1680.), px(1080.)));
+        frames(&scene, 100, cx);
+        let drawn = frames(&scene, 3000, cx);
+        assert!((42..=49).contains(&drawn), "{drawn}");
     }
 
     #[gpui_kit::test]
@@ -410,7 +419,8 @@ mod tests {
     fn it_stops_when_another_window_is_in_front(cx: &mut TestAppContext) {
         let (scene, cx) = open(cx);
         cx.deactivate_window();
-        frames(&scene, 100, cx);
+        // One frame may still be on its way, at the pace of a window that is not in front.
+        frames(&scene, 200, cx);
         assert_eq!(frames(&scene, 5000, cx), 0);
         cx.simulate_mouse_move(point(px(50.), px(50.)), None, Modifiers::default());
         assert!(frames(&scene, 1000, cx) <= 1, "the pointer alone does not wake it");

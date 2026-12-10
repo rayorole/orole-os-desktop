@@ -57,6 +57,9 @@ struct Ripple {
 /// The most that are drawn at once. A key that is held down makes many.
 const RIPPLES: usize = 24;
 
+/// Deeper than this, the water is too thin to draw.
+const FAINT: f32 = 288.;
+
 /// A value that is pulled to its goal.
 #[derive(Clone, Copy, Default)]
 struct Spring {
@@ -237,10 +240,15 @@ impl Pool {
     /// What is at this point. `water` is its height there, and `line` how thick its surface is.
     pub fn matter_at(&self, x: f32, y: f32, water: f32, line: f32, at: &Geometry) -> Matter {
         let (time, size) = (self.time, at.size());
-        let middle = at.rest() + (1. - self.rise.at) * size * 2.3 + (time * 1.3).sin() * 3. - self.hop.at;
-        let breath = 1. + (time * 1.3 + 0.6).sin() * 0.012;
-        let nx = (x - at.middle()) / (size * breath * (1. - self.hop.at * 0.002));
-        let ny = (y - middle) / (size * 1.01 / breath);
+        let aside = x - at.middle();
+        // Most of a wide scene is so far beside it that the rest need not be worked out.
+        let (nx, ny) = if aside.abs() > size * 1.6 {
+            (2., 0.)
+        } else {
+            let middle = at.rest() + (1. - self.rise.at) * size * 2.3 + (time * 1.3).sin() * 3. - self.hop.at;
+            let breath = 1. + (time * 1.3 + 0.6).sin() * 0.012;
+            (aside / (size * breath * (1. - self.hop.at * 0.002)), (y - middle) / (size * 1.01 / breath))
+        };
         let far = nx.abs() > 1.5 || ny.abs() > 1.6;
         if far && y < water - 60. {
             return Matter::Air;
@@ -266,6 +274,9 @@ impl Pool {
         let depth = -edge;
         if depth < line {
             return Matter::Surface(depth / line);
+        }
+        if depth > FAINT {
+            return Matter::Air;
         }
         let stream = (x * 0.017 + (y * 0.035 + time * 0.55).sin() * 1.7 + time * 0.45).sin()
             * (y * 0.05 - time * 0.35 + x * 0.006).sin();

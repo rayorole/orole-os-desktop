@@ -2,7 +2,8 @@
 
 use companion_protocol::llm::CliStatus;
 use gpui_kit::{
-    Context, Div, FontWeight, ParentElement, SharedString, Styled, div, prelude::FluentBuilder, px,
+    ClickEvent, Context, Div, FontWeight, ParentElement, SharedString, Styled, div, prelude::FluentBuilder,
+    px,
 };
 
 use super::{Home, problem_note};
@@ -34,7 +35,7 @@ impl Home {
 
     fn account(&self, account: &CliStatus, cx: &Context<Self>) -> Div {
         let theme = theme(cx);
-        let here = self.signing_in.as_ref() == Some(&account.id);
+        let here = self.signing_in.as_ref().is_some_and(|(id, _)| *id == account.id);
         let quiet = |text: &'static str| div().text_size(px(13.)).text_color(theme.muted).child(text);
         let line = div()
             .flex()
@@ -50,7 +51,16 @@ impl Home {
             } else {
                 "Downloading, then your browser opens"
             };
-            return line.child(Mark::new("signing-in", State::Running)).child(quiet(text));
+            let cancel = Button::quiet("cancel-sign-in", "Cancel")
+                .spoken(format!("Cancel signing in to {}", account.name))
+                .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                    // It lies where "Sign in" was, so the second half of a double click ends here.
+                    if event.click_count() < 2 {
+                        this.signing_in = None;
+                        cx.notify();
+                    }
+                }));
+            return line.child(Mark::new("signing-in", State::Running)).child(quiet(text)).child(cancel);
         }
         if !account.installed && !account.installable {
             return line.child(quiet("Not available on this PC"));
@@ -72,9 +82,8 @@ impl Home {
             return;
         }
         self.problem = None;
-        self.signing_in = Some(account.id.clone());
         let done = self.app.update(cx, |app, cx| app.sign_in(account, cx));
-        cx.spawn(async move |this, cx| {
+        let wait = cx.spawn(async move |this, cx| {
             let done = done.await;
             let _ = this.update(cx, |this, cx| {
                 this.signing_in = None;
@@ -83,8 +92,8 @@ impl Home {
                 }
                 cx.notify();
             });
-        })
-        .detach();
+        });
+        self.signing_in = Some((account.id.clone(), wait));
         cx.notify();
     }
 }
