@@ -330,6 +330,8 @@ fn opening_a_row_shows_its_page_and_marks_it_as_seen(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_arrow_keys_move_and_enter_opens(cx: &mut TestAppContext) {
     let mut test = some(cx);
+    // Home starts in its message box.
+    test.cx.update(|window, cx| window.blur(cx));
     // Search, New, Automations, Apps and skills, then the list.
     test.press("tab tab tab tab tab");
     let listed = |test: &mut Test| {
@@ -348,10 +350,10 @@ fn the_arrow_keys_move_and_enter_opens(cx: &mut TestAppContext) {
     assert!(!listed(&mut test));
     test.press("enter");
     assert_eq!(test.route(), Route::Page(Page::AppsAndSkills));
-    test.press("up up enter");
-    assert_eq!(test.route(), Route::Home);
-    test.press("down down down enter");
+    test.press("up up down down down enter");
     assert_eq!(test.route(), Route::Bot("b1".into()));
+    test.press("up up up enter");
+    assert_eq!(test.route(), Route::Home);
 }
 
 #[gpui_kit::test]

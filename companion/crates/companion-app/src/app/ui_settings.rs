@@ -16,9 +16,35 @@ pub struct UiSettings {
     sidebar_width: Option<u16>,
     #[serde(deserialize_with = "or_default", skip_serializing_if = "std::ops::Not::not")]
     pub sidebar_hidden: bool,
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "HomeScene::is_default")]
+    pub home_scene: HomeScene,
+    /// The bot that got the last message from Home.
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "String::is_empty")]
+    pub last_bot: String,
+    /// The project of the last code task from Home.
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "String::is_empty")]
+    pub last_project: String,
     /// Written by a newer version.
     #[serde(flatten)]
     other: Map<String, Value>,
+}
+
+/// How the companion on Home is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HomeScene {
+    #[default]
+    Alive,
+    /// One frame that does not move.
+    Still,
+    /// Only the logo.
+    Off,
+}
+
+impl HomeScene {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// One value that cannot be read does not spoil the others.
@@ -33,6 +59,9 @@ impl Default for UiSettings {
             mode: "windows".into(),
             sidebar_width: None,
             sidebar_hidden: false,
+            home_scene: HomeScene::default(),
+            last_bot: String::new(),
+            last_project: String::new(),
             other: Map::new(),
         }
     }

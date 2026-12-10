@@ -71,7 +71,7 @@ impl Sidebar {
                     cx.notify();
                 }
                 AppEvent::Ui => this.follow_ui(window, cx),
-                AppEvent::Link => {}
+                AppEvent::Link | AppEvent::Accounts => {}
             }),
             cx.observe(&menu, |this, menu, cx| {
                 if !menu.read(cx).is_open() {

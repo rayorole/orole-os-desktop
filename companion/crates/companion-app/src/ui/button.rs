@@ -38,6 +38,7 @@ pub struct Button {
     id: ElementId,
     kind: Kind,
     name: SharedString,
+    spoken: Option<SharedString>,
     lead: Option<AnyElement>,
     icon: Option<Icon>,
     opens: Option<bool>,
@@ -55,6 +56,7 @@ impl Button {
             id: id.into(),
             kind,
             name: name.into(),
+            spoken: None,
             lead: None,
             icon: None,
             opens: None,
@@ -89,6 +91,12 @@ impl Button {
     /// Shows a choice and opens its [`super::Menu`]. A long name is cut, and then shown on hover.
     pub fn chip(id: impl Into<ElementId>, name: impl Into<SharedString>) -> Self {
         Self::new(Kind::Chip, id, name)
+    }
+
+    /// Read out instead of the name, when that says too little without what is around it.
+    pub fn spoken(mut self, name: impl Into<SharedString>) -> Self {
+        self.spoken = Some(name.into());
+        self
     }
 
     /// Only an icon. `name` is read out and shown on hover.
@@ -226,7 +234,7 @@ impl RenderOnce for Button {
             .group(group.clone())
             .test_support()
             .role(Role::Button)
-            .aria_label(self.name.clone())
+            .aria_label(self.spoken.unwrap_or_else(|| self.name.clone()))
             .when_some(self.opens, |button, open| button.aria_expanded(open))
             .relative()
             .when(chip, |button| button.max_w(CHIP))

@@ -1,6 +1,8 @@
 //! The state of the app and where the owner is in it. Only this calls the daemon.
 
+mod accounts;
 mod lists;
+mod new;
 mod requests;
 mod rows;
 mod ui_settings;
@@ -13,14 +15,16 @@ use std::{
 
 use async_channel::Receiver;
 use companion_client::{ClientEvent, Daemon, LinkState, NOT_SENT, call};
-use companion_protocol::{Method, RpcError, settings};
+use companion_protocol::{DaemonEvent, Method, RpcError, settings};
 use companion_state::{Changes, Store, Tab, Target};
 use gpui_kit::{AppContext, Context, Entity, EventEmitter, Global, Task};
 use serde_json::Value;
 
+pub use accounts::{Accounts, Agents};
+pub use new::{NewTask, NotSent};
 pub use requests::Request;
 pub use rows::Done;
-pub use ui_settings::UiSettings;
+pub use ui_settings::{HomeScene, UiSettings};
 
 /// After each batch of events the window gets time to draw.
 const FRAME: Duration = Duration::from_millis(16);
@@ -62,8 +66,10 @@ pub enum AppEvent {
     Data(Changes),
     Route,
     Link,
-    /// The chosen theme, light and dark, or the sidebar.
+    /// The chosen theme, light and dark, the sidebar, or what Home remembers.
     Ui,
+    /// The AI accounts, or the agents and models for code tasks.
+    Accounts,
 }
 
 pub struct App {
@@ -87,6 +93,7 @@ pub struct App {
     unsaved: BTreeMap<&'static str, Value>,
     /// A save is on its way.
     saving: bool,
+    accounts: accounts::State,
     _events: Task<()>,
 }
 
@@ -152,6 +159,7 @@ impl App {
             early: vec![],
             unsaved: BTreeMap::new(),
             saving: false,
+            accounts: accounts::State::default(),
             _events: queue,
         };
         this.fetch(cx);
@@ -305,6 +313,7 @@ impl App {
         let mut changes = Changes::empty();
         for event in events {
             match event {
+                ClientEvent::Daemon(DaemonEvent::LlmChanged(_)) => self.accounts_changed(cx),
                 ClientEvent::Daemon(event) => changes |= self.store.apply(event, now),
                 ClientEvent::Link(link) => changes |= self.linked(link, cx),
             }
@@ -321,6 +330,9 @@ impl App {
         cx.emit(AppEvent::Link);
         if self.ready() && !self.unsaved.is_empty() {
             self.save_later(cx);
+        }
+        if self.ready() {
+            self.accounts_changed(cx);
         }
         if !was_ready {
             return Changes::empty();

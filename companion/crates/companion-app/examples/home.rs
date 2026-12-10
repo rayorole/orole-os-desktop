@@ -1,0 +1,124 @@
+//! Home and New bot, without a service: `cargo run -p companion-app --example home -- dark task`.
+//! `dark` is the mode and `task` starts with a code task. `still` and `off` are the settings of the scene.
+//! `empty` has no bots or projects, `out` no account, `broken` refuses everything, and `slow` never answers.
+//! `front` moves as if the window is in front. Only a build with debug assertions does that.
+#![windows_subsystem = "windows"]
+
+use companion_app::{
+    app::{App, Start},
+    shell, ui,
+};
+use companion_client::Fake;
+use companion_protocol::{
+    Method, RpcError, agents, automations, chat, llm, policy, projects, sandbox, settings,
+};
+use serde_json::{Value, json};
+
+fn bots() -> Value {
+    let bot = |id: &str, name: &str, color: &str, about: &str, at: i64| {
+        let said = json!({ "role": "user", "text": "Hi", "at": at });
+        json!({ "id": id, "name": name, "color": color, "description": about, "config": {}, "lastMessage": said })
+    };
+    json!([
+        bot("b1", "Chief", "blue", "Mail, calendar and this PC", 4),
+        bot("b2", "Study", "green", "Courses and deadlines", 3),
+        bot("b3", "Trips", "orange", "", 2),
+        bot("b4", "The one that reads every invoice of the year", "", "Invoices", 1),
+    ])
+}
+
+fn projects() -> Value {
+    json!([
+        { "id": "p1", "name": "website", "path": "C:\\code\\website", "lastOpened": 4 },
+        { "id": "p2", "name": "companion", "path": "C:\\code\\companion", "lastOpened": 3 },
+        { "id": "p3", "name": "notes", "path": "C:\\code\\notes", "lastOpened": 2 },
+        { "id": "p4", "name": "old-site", "path": "D:\\old-site", "lastOpened": 1, "missing": true },
+    ])
+}
+
+fn agents() -> Value {
+    let modes = json!([{ "mode": "manual", "available": true }, { "mode": "yolo", "available": true }]);
+    let agent = |id: &str, name: &str, models: Value| {
+        json!({
+            "id": id, "name": name, "available": true, "structured": true, "modes": ["structured"],
+            "permissionModes": modes, "models": models,
+        })
+    };
+    json!({ "harnesses": [
+        agent("claude", "Claude Code", json!([
+            { "id": "default", "name": "Default (recommended) (claude-opus-4-5)", "default": true },
+            { "id": "sonnet", "name": "Sonnet 4.5" },
+            { "id": "haiku", "name": "Haiku 4.5" },
+        ])),
+        agent("codex", "Codex", json!([{ "id": "gpt-5.1-codex", "name": "GPT-5.1 Codex", "default": true }])),
+    ] })
+}
+
+fn refuse<M: Method>(fake: &Fake) {
+    fake.on::<M>(|_| Err(RpcError::new("internal", "the database is locked")));
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let has = |name: &str| args.iter().any(|arg| arg == name);
+    if has("front") {
+        // SAFETY: nothing else runs yet.
+        unsafe { std::env::set_var("COMPANION_IN_FRONT", "1") };
+    }
+    let (empty, out, start) = (has("empty"), has("out"), if has("task") { Start::Task } else { Start::Bot });
+    let mode = if has("dark") { "dark" } else { "light" };
+    let scene = ["still", "off"].into_iter().find(|name| has(name)).unwrap_or("alive");
+
+    let (fake, events) = Fake::start();
+    fake.on::<chat::BotsList>(move |_| Ok(if empty { json!([]) } else { bots() }));
+    fake.on::<projects::List>(move |_| Ok(if empty { json!([]) } else { projects() }));
+    fake.on::<agents::List>(|_| Ok(json!([])));
+    fake.on::<policy::PendingList>(|_| Ok(Value::Null));
+    fake.on::<automations::ApprovalsList>(|_| Ok(Value::Null));
+    fake.on::<sandbox::HandoffGet>(|params| Ok(json!({ "botId": params["botId"], "pending": false })));
+    fake.on::<settings::List>(move |_| {
+        Ok(json!({ "companion.ui": { "theme": "Companion", "mode": mode, "homeScene": scene } }))
+    });
+    fake.on::<settings::Set>(|_| Ok(Value::Null));
+    fake.on::<llm::ProvidersList>(move |_| {
+        Ok(json!([{ "id": "claude", "name": "Claude", "kind": "cli", "connected": !out }]))
+    });
+    fake.on::<llm::CliList>(|_| {
+        Ok(json!([
+            { "id": "claude", "name": "Claude", "installed": true, "auth": "signed_out" },
+            { "id": "codex", "name": "ChatGPT", "installed": false, "installable": true, "auth": "unknown" },
+            { "id": "grok", "name": "Grok", "installed": false, "auth": "unknown" },
+        ]))
+    });
+    fake.hold::<llm::CliLogin>();
+    fake.on::<agents::Options>(|_| Ok(agents()));
+    if has("broken") {
+        refuse::<chat::Send>(&fake);
+        refuse::<agents::Start>(&fake);
+        refuse::<chat::BotsSave>(&fake);
+        refuse::<llm::CliInstall>(&fake);
+    } else if has("slow") {
+        fake.hold::<chat::Send>();
+        fake.hold::<agents::Start>();
+    } else {
+        fake.on::<chat::Send>(|_| Ok(json!({})));
+        fake.on::<agents::Start>(|spec| {
+            let at = "2099-01-01T00:00:00Z";
+            Ok(json!({
+                "id": "t1", "title": spec["prompt"], "projectId": spec["projectId"], "status": "working",
+                "startedAt": at, "updatedAt": at,
+            }))
+        });
+        fake.on::<chat::BotsSave>(|bot| Ok(json!({ "id": "b9", "name": bot["name"], "config": {} })));
+    }
+
+    gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
+        gpui_kit::init(cx);
+        ui::init(cx);
+        shell::init(cx);
+        let app = App::install(fake, events, cx);
+        app.update(cx, |app, cx| app.go_home(start, cx));
+        cx.on_window_closed(|cx, _| cx.quit()).detach();
+        shell::open(app, cx).detach();
+    });
+}

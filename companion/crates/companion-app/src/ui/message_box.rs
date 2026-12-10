@@ -21,6 +21,7 @@ pub enum DraftEvent {
 
 /// The text of a message box and what its round button does.
 pub struct Draft {
+    name: SharedString,
     text: Entity<TextareaState>,
     sending: bool,
     running: bool,
@@ -37,9 +38,10 @@ impl Focusable for Draft {
 
 impl Draft {
     pub fn new(placeholder: impl Into<SharedString>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let text = cx.new(|cx| {
-            TextareaState::new(window, cx).auto_grow(1, 8).submit_on_enter(true).placeholder(placeholder)
-        });
+        let name = placeholder.into();
+        let hint = name.clone();
+        let text = cx
+            .new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).submit_on_enter(true).placeholder(hint));
         let typed = cx.subscribe(&text, |this, _, event: &InputEvent, cx| match event {
             InputEvent::Change => {
                 cx.emit(DraftEvent::Changed);
@@ -49,7 +51,7 @@ impl Draft {
             InputEvent::Focus | InputEvent::Blur => cx.notify(),
             _ => {}
         });
-        Self { text, sending: false, running: false, _typed: typed }
+        Self { name, text, sending: false, running: false, _typed: typed }
     }
 
     pub fn text(&self, cx: &App) -> String {
@@ -73,6 +75,7 @@ impl Draft {
         cx: &mut Context<Self>,
     ) {
         let text = text.into();
+        self.name = text.clone();
         self.text.update(cx, |state, cx| state.set_placeholder(text, window, cx));
     }
 
@@ -154,8 +157,12 @@ impl RenderOnce for MessageBox {
         });
         let (size, line) = if self.large { (17., 25.) } else { (14., 20.) };
         // The kit adds 8 px at the sides and 2 px above and below.
-        let text =
-            Textarea::new(&draft.text).small().appearance(false).text_size(px(size)).line_height(px(line));
+        let text = Textarea::new(&draft.text)
+            .small()
+            .appearance(false)
+            .aria_label(draft.name.clone())
+            .text_size(px(size))
+            .line_height(px(line));
         let theme = theme(cx);
         let frame = div().id(("message-box", self.draft.entity_id())).relative().w_full().flex();
         let frame = frame.rounded(theme.radius_box).border_1();

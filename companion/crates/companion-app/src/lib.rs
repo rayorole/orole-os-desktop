@@ -2,6 +2,8 @@
 
 pub mod app;
 pub mod assets;
+pub mod home;
+pub mod new_bot;
 pub mod pages;
 pub mod platform;
 pub mod requests;

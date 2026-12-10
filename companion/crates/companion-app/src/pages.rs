@@ -2,24 +2,29 @@
 
 use companion_state::{Changes, Target};
 use gpui_kit::{
-    AnyElement, App as Cx, Context, Div, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    Render, RenderOnce, Role, StatefulInteractiveElement, Styled, Subscription, Window, base::TestSupportExt,
-    div, px,
+    AnyElement, App as Cx, AppContext, Context, Div, Entity, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, Render, RenderOnce, Role, StatefulInteractiveElement, Styled, Subscription, Window,
+    base::TestSupportExt, div, px,
 };
 
 use crate::{
-    app::{App, AppEvent, Page, Route, Start},
+    app::{App, AppEvent, Page, Route},
+    home::Home,
+    new_bot::NewBot,
     title_bar::HEIGHT,
     ui::{BotShape, Head, theme},
 };
 
 pub struct Pages {
     app: Entity<App>,
+    /// Both stay, so that what was typed is there again.
+    home: Entity<Home>,
+    new_bot: Entity<NewBot>,
     _follow: Subscription,
 }
 
 impl Pages {
-    pub fn new(app: Entity<App>, cx: &mut Context<Self>) -> Self {
+    pub fn new(app: Entity<App>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let lists = Changes::BOTS | Changes::TASKS | Changes::PROJECTS;
         let follow = cx.subscribe(&app, move |this, _, event, cx| {
             let named = this.app.read(cx).target().is_some();
@@ -30,7 +35,9 @@ impl Pages {
                 _ => {}
             }
         });
-        Self { app, _follow: follow }
+        let home = cx.new(|cx| Home::new(app.clone(), window, cx));
+        let new_bot = cx.new(|cx| NewBot::new(app.clone(), window, cx));
+        Self { app, home, new_bot, _follow: follow }
     }
 
     /// The name of a bot or a task above its page.
@@ -69,25 +76,22 @@ impl Render for Pages {
         if let Some(target) = app.target() {
             return self.of_target(&target, cx);
         }
-        let (title, text) = match (app.route(), app.start()) {
-            (Route::NewBot, _) => ("New bot", "You can’t make a bot here yet. Open Orole OS to do that."),
-            (Route::Page(Page::Automations), _) => (
+        let (title, text) = match app.route() {
+            Route::NewBot => return self.new_bot.clone().into_any_element(),
+            Route::Page(Page::Automations) => (
                 "Automations",
                 "Your automations keep running. You can’t see or change them here yet. Open Orole OS to do that.",
             ),
-            (Route::Page(Page::AppsAndSkills), _) => (
+            Route::Page(Page::AppsAndSkills) => (
                 "Apps and skills",
                 "You can’t see or change your apps and skills here yet. Open Orole OS to do that.",
             ),
-            (Route::Page(Page::Settings(_)), _) => {
+            Route::Page(Page::Settings(_)) => {
                 ("Settings", "You can’t change settings here yet. Open Orole OS to do that.")
             }
-            (_, Start::Task) => {
-                ("New code task", "You can’t start a code task here yet. Open Orole OS to do that.")
-            }
-            (_, Start::Bot) => ("New", "You can’t send a message here yet. Open Orole OS to do that."),
+            Route::Home | Route::Bot(_) | Route::Task(_) => return self.home.clone().into_any_element(),
         };
-        titled(title, text)
+        page(title, NotYet(text))
     }
 }
 
@@ -112,7 +116,8 @@ impl RenderOnce for NotYet {
     }
 }
 
-fn titled(title: &'static str, text: &'static str) -> AnyElement {
+/// A page with its name above it. It scrolls when it does not fit.
+pub fn page(title: &'static str, inside: impl IntoElement) -> AnyElement {
     let head = div()
         .id("title")
         .test_support()
@@ -125,9 +130,12 @@ fn titled(title: &'static str, text: &'static str) -> AnyElement {
         .font_weight(FontWeight::MEDIUM)
         .child(title);
     div()
+        .id("page")
+        .size_full()
+        .overflow_y_scroll()
         .pt(px(34.))
         .px(px(24.))
         .pb(px(40.))
-        .child(div().max_w(px(660.)).mx_auto().child(head).child(NotYet(text)))
+        .child(div().max_w(px(660.)).mx_auto().child(head).child(inside))
         .into_any_element()
 }

@@ -65,6 +65,8 @@ pub struct UiTheme {
     pub mono: SharedString,
     /// Only for what floats.
     pub shadow: Arc<[BoxShadow]>,
+    /// Under the large message box.
+    pub glass_shadow: BoxShadow,
 }
 
 impl Global for UiTheme {}
@@ -161,6 +163,13 @@ impl UiTheme {
                 spread_radius: px(0.),
                 inset: false,
             }]),
+            glass_shadow: BoxShadow {
+                color: hsla(0., 0., 0., 0.14),
+                offset: point(px(0.), px(18.)),
+                blur_radius: px(25.),
+                spread_radius: px(0.),
+                inset: false,
+            },
         }
     }
 }

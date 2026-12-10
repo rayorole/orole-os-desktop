@@ -34,6 +34,11 @@ fn handle(window: &Window) -> Option<HWND> {
 }
 
 pub fn seen(window: &Window) -> Seen {
+    // Nothing is in front on the desktop that nobody sees, where the app is looked at and measured.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("COMPANION_IN_FRONT").is_some() {
+        return Seen::Front;
+    }
     match handle(window) {
         Some(hwnd) => look(hwnd),
         None if window.is_window_active() => Seen::Front,

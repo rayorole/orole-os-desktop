@@ -77,7 +77,7 @@ impl Shell {
         ];
         let sidebar = cx.new(|cx| Sidebar::new(app.clone(), window, cx));
         let requests = cx.new(|cx| Requests::new(app.clone(), cx));
-        let pages = cx.new(|cx| Pages::new(app.clone(), cx));
+        let pages = cx.new(|cx| Pages::new(app.clone(), window, cx));
         let this = Self { app, sidebar, requests, pages, _follow: follow };
         this.paint(window, cx);
         this
