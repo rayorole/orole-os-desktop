@@ -263,6 +263,87 @@ fn the_look_is_read_saved_and_keeps_what_it_does_not_know(cx: &mut TestAppContex
     );
 }
 
+/// With the settings on their way: they come with the next `on::<settings::List>`.
+fn start_without_settings(cx: &mut TestAppContext) -> (Arc<Fake>, Entity<App>, Seen) {
+    let (fake, events) = daemon();
+    fake.hold::<settings::List>();
+    let (app, seen) = start(&fake, events, cx);
+    (fake, app, seen)
+}
+
+fn stored(fake: &Fake) {
+    fake.on::<settings::List>(|_| {
+        Ok(json!({ "companion.ui": { "theme": "Moss", "mode": "dark", "later": 1 } }))
+    });
+}
+
+#[gpui_kit::test]
+fn a_change_before_the_stored_look_is_known_keeps_the_rest_of_it(cx: &mut TestAppContext) {
+    let (fake, app, seen) = start_without_settings(cx);
+    app.update(cx, |app, cx| app.change_ui(|ui| ui.theme = "Plum".into(), cx));
+    assert_eq!(app.read_with(cx, |app, _| app.ui().theme.clone()), "Plum", "shown at once");
+    let other = settings::Setting { key: "other".into(), value: json!("x") };
+    fake.push(ClientEvent::Daemon(DaemonEvent::SettingsChanged(other)));
+    pass(cx, Duration::from_secs(5));
+    assert!(saved(&fake, "companion.ui").is_empty(), "what is stored is not known yet");
+    assert_eq!(seen.borrow().iter().filter(|event| **event == AppEvent::Ui).count(), 1);
+
+    stored(&fake);
+    pass(cx, Duration::from_millis(50));
+    app.read_with(cx, |app, _| assert_eq!((app.ui().theme.as_str(), app.ui().mode()), ("Plum", Mode::Dark)));
+    pass(cx, Duration::from_secs(5));
+    assert_eq!(saved(&fake, "companion.ui"), [json!({ "theme": "Plum", "mode": "dark", "later": 1 })]);
+}
+
+#[gpui_kit::test]
+fn a_reset_before_the_stored_look_is_known_counts(cx: &mut TestAppContext) {
+    let (fake, app, _) = start_without_settings(cx);
+    app.update(cx, |app, cx| app.reset_theme(cx));
+    stored(&fake);
+    pass(cx, Duration::from_millis(50));
+    app.read_with(cx, |app, _| {
+        assert_eq!((app.ui().theme.as_str(), app.ui().mode()), ("Companion", Mode::Dark));
+    });
+    pass(cx, Duration::from_secs(5));
+    assert_eq!(saved(&fake, "companion.ui"), [json!({ "theme": "Companion", "mode": "dark", "later": 1 })]);
+}
+
+#[gpui_kit::test]
+fn a_change_to_an_empty_service_is_saved_too(cx: &mut TestAppContext) {
+    let (fake, app, _) = start_without_settings(cx);
+    app.update(cx, |app, cx| app.change_ui(|ui| ui.theme = "Plum".into(), cx));
+    fake.on::<settings::List>(|_| Ok(json!({})));
+    pass(cx, Duration::from_millis(50));
+    pass(cx, Duration::from_secs(5));
+    assert_eq!(saved(&fake, "companion.ui"), [json!({ "theme": "Plum", "mode": "windows" })]);
+}
+
+#[gpui_kit::test]
+fn the_old_look_does_not_come_back_while_the_new_one_is_saved(cx: &mut TestAppContext) {
+    let (fake, events) = daemon();
+    stored(&fake);
+    let (app, seen) = start(&fake, events, cx);
+    app.update(cx, |app, cx| app.change_ui(|ui| ui.theme = "Plum".into(), cx));
+    pass(cx, Duration::from_secs(5));
+    assert_eq!(saved(&fake, "companion.ui").len(), 1);
+    seen.borrow_mut().clear();
+    let set = |key: &str, value| {
+        let setting = settings::Setting { key: key.into(), value };
+        fake.push(ClientEvent::Daemon(DaemonEvent::SettingsChanged(setting)));
+    };
+    let theme = |cx: &mut TestAppContext| app.read_with(cx, |app, _| app.ui().theme.clone());
+    set("other", json!("x"));
+    pass(cx, Duration::from_millis(50));
+    assert_eq!(theme(cx), "Plum");
+    set("companion.ui", json!({ "theme": "Plum", "mode": "dark", "later": 1 }));
+    pass(cx, Duration::from_millis(50));
+    assert_eq!(theme(cx), "Plum");
+    assert!(!seen.borrow().contains(&AppEvent::Ui), "nothing is painted again");
+    set("companion.ui", json!({ "theme": "Cobalt" }));
+    pass(cx, Duration::from_millis(50));
+    assert_eq!(theme(cx), "Cobalt", "a change from outside still shows");
+}
+
 #[gpui_kit::test]
 fn a_save_that_never_left_goes_out_after_the_reconnect(cx: &mut TestAppContext) {
     let (fake, events) = daemon();

@@ -59,7 +59,7 @@ fn the_mode_is_that_of_windows_unless_one_is_chosen(cx: &mut TestAppContext) {
     let (app, cx) = open(json!({}), cx);
     assert!(!cx.update(|_, cx| theme(cx).dark), "Windows is light in tests");
     let ui = |mode: &str| UiSettings::read(Some(&json!({ "mode": mode })));
-    app.update(cx, |app, cx| app.change_ui(|now| *now = ui("dark"), cx));
+    app.update(cx, |app, cx| app.change_ui(move |now| *now = ui("dark"), cx));
     assert!(cx.update(|_, cx| theme(cx).dark));
     assert!(ui("windows").mode().is_dark(WindowAppearance::Dark));
     assert!(!ui("light").mode().is_dark(WindowAppearance::Dark));

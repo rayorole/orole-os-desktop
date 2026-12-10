@@ -66,12 +66,18 @@ pub struct App {
     places: Vec<Route>,
     in_front: bool,
     ui: UiSettings,
+    /// What the service had when it was read last.
+    stored_ui: UiSettings,
+    /// Changes from before it was read for the first time.
+    early: Vec<ChangeUi>,
     /// Settings to save, by key.
     unsaved: BTreeMap<&'static str, Value>,
     /// A save is on its way.
     saving: bool,
     _events: Task<()>,
 }
+
+type ChangeUi = Box<dyn Fn(&mut UiSettings)>;
 
 impl EventEmitter<AppEvent> for App {}
 
@@ -128,6 +134,8 @@ impl App {
             places: vec![],
             in_front: false,
             ui: UiSettings::default(),
+            stored_ui: UiSettings::default(),
+            early: vec![],
             unsaved: BTreeMap::new(),
             saving: false,
             _events: queue,
@@ -196,16 +204,47 @@ impl App {
         self.changed(Changes::empty(), cx);
     }
 
-    /// Shown at once, saved a moment later.
-    pub fn change_ui(&mut self, change: impl FnOnce(&mut UiSettings), cx: &mut Context<Self>) {
-        let before = self.ui.clone();
-        change(&mut self.ui);
-        if self.ui == before {
-            return;
+    /// Shown at once, saved a moment later. Before the stored look is known, `change` is made again to that one.
+    pub fn change_ui(&mut self, change: impl Fn(&mut UiSettings) + 'static, cx: &mut Context<Self>) {
+        let mut ui = self.ui.clone();
+        change(&mut ui);
+        let changed = self.show_ui(ui, cx);
+        if !self.loaded(Changes::SETTINGS) {
+            self.early.push(Box::new(change));
+        } else if changed {
+            self.save_ui(cx);
         }
-        cx.emit(AppEvent::Ui);
+    }
+
+    /// Whether this is another look.
+    fn show_ui(&mut self, ui: UiSettings, cx: &mut Context<Self>) -> bool {
+        let changed = ui != self.ui;
+        if changed {
+            self.ui = ui;
+            cx.emit(AppEvent::Ui);
+        }
+        changed
+    }
+
+    fn save_ui(&mut self, cx: &mut Context<Self>) {
         if let Ok(value) = serde_json::to_value(&self.ui) {
             self.save_soon(UiSettings::KEY, value, cx);
+        }
+    }
+
+    /// Takes over what the service has. Another setting that changes is no reason to: ours may still be on its way.
+    fn read_ui(&mut self, cx: &mut Context<Self>) {
+        let mut ui = UiSettings::read(self.store.setting(UiSettings::KEY));
+        let same = ui == self.stored_ui;
+        self.stored_ui = ui.clone();
+        let early = std::mem::take(&mut self.early);
+        if (same && early.is_empty()) || self.unsaved.contains_key(UiSettings::KEY) {
+            return;
+        }
+        early.iter().for_each(|change| change(&mut ui));
+        self.show_ui(ui, cx);
+        if self.ui != self.stored_ui {
+            self.save_ui(cx);
         }
     }
 
@@ -273,12 +312,8 @@ impl App {
         if let Some(seen) = self.store.save_seen() {
             self.save_soon("companion.seen", seen.value, cx);
         }
-        if changes.contains(Changes::SETTINGS) && !self.unsaved.contains_key(UiSettings::KEY) {
-            let ui = UiSettings::read(self.store.setting(UiSettings::KEY));
-            if ui != self.ui {
-                self.ui = ui;
-                cx.emit(AppEvent::Ui);
-            }
+        if self.loaded(Changes::SETTINGS) && (changes.contains(Changes::SETTINGS) || !self.early.is_empty()) {
+            self.read_ui(cx);
         }
         if !changes.is_empty() {
             cx.emit(AppEvent::Data(changes));
