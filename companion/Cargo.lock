@@ -1062,6 +1062,7 @@ dependencies = [
  "companion-theme",
  "futures",
  "gpui-kit",
+ "raw-window-handle",
  "serde",
  "serde_json",
  "uuid",

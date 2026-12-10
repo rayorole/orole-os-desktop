@@ -1,0 +1,153 @@
+//! A line in the sidebar, and the mark of the selected one that glides between them.
+
+use gpui_kit::{
+    AnyElement, App, ClickEvent, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, Window, base::TestSupportExt,
+    div, prelude::FluentBuilder, px,
+};
+
+use super::{control, motion, theme, tooltip};
+
+pub const ROW_HEIGHT: Pixels = px(31.);
+
+type Click = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+#[derive(IntoElement)]
+pub struct Row {
+    id: ElementId,
+    name: SharedString,
+    state: Option<SharedString>,
+    hint: Option<SharedString>,
+    lead: Option<AnyElement>,
+    trail: Option<AnyElement>,
+    selected: bool,
+    strong: bool,
+    bold: bool,
+    click: Option<Click>,
+}
+
+impl Row {
+    pub fn new(id: impl Into<ElementId>, name: impl Into<SharedString>) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            state: None,
+            hint: None,
+            lead: None,
+            trail: None,
+            selected: false,
+            strong: false,
+            bold: false,
+            click: None,
+        }
+    }
+
+    /// An icon, a shape or a mark, centred in 16 px.
+    pub fn lead(mut self, lead: impl IntoElement) -> Self {
+        self.lead = Some(lead.into_any_element());
+        self
+    }
+
+    /// A mark at the end. A long name is cut, the mark never is.
+    pub fn trail(mut self, trail: impl IntoElement) -> Self {
+        self.trail = Some(trail.into_any_element());
+        self
+    }
+
+    /// What the mark means, read out after the name.
+    pub fn state(mut self, state: impl Into<SharedString>) -> Self {
+        self.state = Some(state.into());
+        self
+    }
+
+    pub fn hint(mut self, hint: impl Into<SharedString>) -> Self {
+        self.hint = Some(hint.into());
+        self
+    }
+
+    /// Draw a [`Glide`] under the rows: the row does not fill itself.
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    /// The name in the full text colour, as bots have.
+    pub fn strong(mut self) -> Self {
+        self.strong = true;
+        self
+    }
+
+    /// Something in it was not read yet.
+    pub fn unread(mut self, unread: bool) -> Self {
+        self.bold = unread;
+        self
+    }
+
+    pub fn on_click(mut self, click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.click = Some(Box::new(click));
+        self
+    }
+}
+
+impl RenderOnce for Row {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let focus = control::focus_of(&self.id, window, cx);
+        let theme = theme(cx);
+        let ring = control::ring(&focus, theme.radius_small, false, window, cx);
+        let (hover, down, text) = (theme.row_hover, theme.selected, theme.foreground);
+        let full = self.selected || self.strong || self.bold;
+
+        div()
+            .id(self.id)
+            .test_support()
+            .role(Role::ListBoxOption)
+            .aria_label(self.name.clone())
+            .when_some(self.state, |row, state| row.aria_description(state))
+            .aria_selected(self.selected)
+            .track_focus(&focus.tab_stop(true))
+            .relative()
+            .flex()
+            .items_center()
+            .gap(px(9.))
+            .w_full()
+            .h(ROW_HEIGHT)
+            .px(px(8.))
+            .rounded(theme.radius_small)
+            .text_color(if full { theme.foreground } else { theme.muted })
+            .when(self.bold, |row| row.font_weight(FontWeight::MEDIUM))
+            .when(!self.selected, |row| row.hover(move |style| style.bg(hover).text_color(text)))
+            .active(move |style| motion::press(style.bg(down)))
+            .when_some(self.lead, |row, lead| {
+                row.child(div().flex_none().size(px(16.)).flex().items_center().justify_center().child(lead))
+            })
+            .child(div().flex_1().min_w_0().truncate().child(self.name))
+            .when_some(self.trail, |row, trail| row.child(div().flex_none().child(trail)))
+            .children(ring)
+            .when_some(self.hint, tooltip)
+            .when_some(self.click, |row, click| row.on_click(click))
+    }
+}
+
+/// The fill of the selected row. Put it first in the `relative` box that holds the rows.
+#[derive(IntoElement)]
+pub struct Glide {
+    id: ElementId,
+    top: Pixels,
+    height: Pixels,
+}
+
+impl Glide {
+    /// `top` is where the selected row is now; it moves there from where it was.
+    pub fn new(id: impl Into<ElementId>, top: Pixels, height: Pixels) -> Self {
+        Self { id: id.into(), top, height }
+    }
+}
+
+impl RenderOnce for Glide {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = theme(cx);
+        let fill =
+            div().absolute().left_0().right_0().h(self.height).rounded(theme.radius_small).bg(theme.selected);
+        motion::spring(fill, self.id, self.top.into(), |fill, top| fill.top(px(top)))
+    }
+}
