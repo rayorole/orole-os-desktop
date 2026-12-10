@@ -3,6 +3,7 @@ package cliruntime
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os/exec"
 	"time"
 )
@@ -14,8 +15,8 @@ const waitDelay = 3 * time.Second
 // is still returned: some CLIs print their answer ("Not logged in") and then exit 1.
 type Runner func(ctx context.Context, path string, args ...string) (string, error)
 
-// execRunner stops the CLI and every program it started when ctx ends. An npm install is a .cmd wrapper, so
-// stopping only the process it started would leave the real CLI running.
+// execRunner stops the CLI and the windowless programs it started when ctx ends. An npm install is a .cmd wrapper,
+// so stopping only the process it started would leave the real CLI running.
 func execRunner(ctx context.Context, path string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, path, args...)
 	HideWindow(cmd)
@@ -33,5 +34,9 @@ func execRunner(ctx context.Context, path string, args ...string) (string, error
 	}
 	group.add(cmd.Process.Pid)
 	err := cmd.Wait()
+	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
+		// The CLI finished fine; only a program it left behind still held its output.
+		err = nil
+	}
 	return out.String(), err
 }

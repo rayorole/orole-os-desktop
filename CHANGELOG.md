@@ -13,7 +13,7 @@ notes. See `docs/development/updates.md`.
 
 ### Fixed
 - Signing in to Claude, ChatGPT or Grok, and downloading their tools, no longer stops after 30 seconds. You now have 5 minutes to finish signing in in the browser, and a download has 15. A sign-in that does take too long says so, instead of showing the first line the tool printed.
-- Cancelling a sign-in to Claude, ChatGPT or Grok, or letting it time out, now also stops the tool behind the `.cmd` file of an npm install. Before, that tool could keep the sign-in open, and the daemon waited for it.
+- Cancelling a sign-in to Claude, ChatGPT or Grok, or letting it time out, now also stops the tool behind the `.cmd` file of an npm install. Before, that tool could keep the sign-in open, and the daemon waited for it. The browser it opened for the sign-in page stays open with your tabs. A sign-in that worked is no longer reported as failed when the tool leaves a helper program running.
 - Starting the daemon a second time for the same data folder no longer marks replies that are still being written as incomplete. The second daemon now notices the first one before it opens the database, and exits with "another daemon is running for this data folder". A daemon that stops also no longer deletes the sign-on token of a daemon that has taken its place.
 
 ## 0.4.4-dev - 2026-10-19
