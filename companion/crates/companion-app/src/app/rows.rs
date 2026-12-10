@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use companion_client::{DISCONNECTED, Daemon, call};
+use companion_client::{DISCONNECTED, Daemon, NOT_SENT, call};
 use companion_protocol::{DaemonEvent, Id, RpcError, agents, chat, projects};
 use companion_state::{Row, Target};
 use gpui_kit::{AppContext, Context, Task};
@@ -66,32 +66,45 @@ fn same_folder(a: &str, b: &str) -> bool {
     plain(a) == plain(b)
 }
 
+async fn worktree_of(
+    daemon: &dyn Daemon,
+    task: &agents::Session,
+) -> Result<Option<projects::Worktree>, RpcError> {
+    let of = projects::ProjectRef { project_id: task.project_id.clone() };
+    let all = call::<projects::WorktreesList>(daemon, of).await?;
+    Ok(all.into_iter().find(|tree| !tree.is_main && same_folder(&tree.path, &task.dir)))
+}
+
 /// Deletes the folder of a task that does not run, also what was not committed. It may be gone already.
+/// Gives the folder if something of it is still there.
 /// Not with `agents.review`: the owner said yes already, and that asks again.
-async fn delete_worktree(daemon: &dyn Daemon, task: Id) -> Result<(), String> {
+async fn delete_worktree(daemon: &dyn Daemon, task: Id) -> Result<Option<String>, String> {
     let kept = "The code task was not deleted.";
     let unread = |error| format!("{kept} {}", why(&error));
     let task = call::<agents::Get>(daemon, task).await.map_err(unread)?;
     if task.live {
         return Err(format!("{kept} It is still running."));
     }
-    let of = projects::ProjectRef { project_id: task.project_id };
-    let all = call::<projects::WorktreesList>(daemon, of).await.map_err(unread)?;
-    let Some(found) = all.into_iter().find(|tree| !tree.is_main && same_folder(&tree.path, &task.dir)) else {
-        if Path::new(&task.dir).exists() {
-            let why = "The service does not know its worktree. You can delete the code task without it.";
-            return Err(format!("{kept} {why}"));
+    if let Some(found) = worktree_of(daemon, &task).await.map_err(unread)? {
+        let remove = projects::WorktreeRemoveRequest { id: found.id, force: true };
+        if let Err(error) = call::<projects::WorktreesRemove>(daemon, remove).await {
+            if error.is(NOT_SENT) {
+                return Err(say(kept, &error));
+            }
+            let unknown = [DISCONNECTED, TOO_LATE, "bad_reply"].iter().any(|code| error.is(code));
+            let now = if unknown { None } else { worktree_of(daemon, &task).await.ok() };
+            match now {
+                None => {
+                    let part = "The code task was not deleted, but a part of its worktree may be.";
+                    return Err(format!("{part} {}", why(&error)));
+                }
+                Some(Some(tree)) if !tree.prunable => return Err(say(kept, &error)),
+                // Git deletes what it can and forgets the worktree, also when a program uses the folder.
+                Some(_) => {}
+            }
         }
-        return Ok(());
-    };
-    let remove = projects::WorktreeRemoveRequest { id: found.id, force: true };
-    call::<projects::WorktreesRemove>(daemon, remove).await.map(drop).map_err(|error| {
-        if error.is(TOO_LATE) {
-            format!("The code task was not deleted, but a part of its worktree may be. {}", why(&error))
-        } else {
-            say(kept, &error)
-        }
-    })
+    }
+    Ok(Path::new(&task.dir).exists().then_some(task.dir))
 }
 
 impl App {
@@ -193,7 +206,13 @@ impl App {
     }
 
     /// Stops it first. With `worktree`, its folder goes too, also what was not committed; its branch stays.
-    pub fn delete_task(&mut self, id: String, worktree: bool, cx: &mut Context<Self>) -> Done {
+    /// Gives that folder if something of it could not be deleted.
+    pub fn delete_task(
+        &mut self,
+        id: String,
+        worktree: bool,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<Option<String>, String>> {
         if worktree && !self.has_own_worktree(&id) {
             let why = "The code task was not deleted, because its worktree changed meanwhile. Try again.";
             return Task::ready(Err(why.into()));
@@ -205,21 +224,25 @@ impl App {
                 // It may have ended meanwhile. If it still runs, it is not deleted.
                 let _ = call::<agents::Stop>(&*daemon, task.clone()).await;
             }
-            let mut failed = "The code task was not deleted.";
+            let mut failed = "The code task was not deleted.".to_owned();
+            let mut left = None;
             if worktree {
-                delete_worktree(&*daemon, task.clone()).await?;
-                failed = "Its worktree is deleted, but the code task is not.";
+                left = delete_worktree(&*daemon, task.clone()).await?;
+                failed = match &left {
+                    Some(folder) => format!("{failed} What is left of its worktree is in {folder}."),
+                    None => "Its worktree is deleted, but the code task is not.".into(),
+                };
             }
-            call::<agents::Remove>(&*daemon, task).await.map_err(|error| say(failed, &error))
+            call::<agents::Remove>(&*daemon, task).await.map(|_| left).map_err(|error| say(&failed, &error))
         });
         cx.spawn(async move |this, cx| {
-            asked.await?;
+            let left = asked.await?;
             let event = DaemonEvent::AgentRemoved(Id::new(id.clone()));
             let _ = this.update(cx, |this, cx| {
                 this.leave(&Route::Task(id), cx);
                 this.tell(event, cx);
             });
-            Ok(())
+            Ok(left)
         })
     }
 

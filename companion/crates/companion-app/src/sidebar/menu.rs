@@ -3,7 +3,7 @@
 use std::{cell::Cell, rc::Rc};
 
 use companion_state::Target;
-use gpui_kit::{AnyElement, Bounds, Context, Entity, Pixels, Window, point, px};
+use gpui_kit::{AnyElement, Bounds, ClipboardItem, Context, Entity, Pixels, Window, point, px};
 
 use super::{Sidebar, lines::Spot};
 use crate::{
@@ -109,6 +109,19 @@ fn archive(app: &Entity<App>, id: &str, name: &str, cx: &gpui_kit::App) -> Dialo
     .risk()
 }
 
+/// The task is gone, so this is the last time that its folder is named.
+fn still_there(folder: String) -> Toast {
+    // A long path goes on to the next line after a backslash, not in the middle of a name.
+    let shown = folder.replace('\\', "\\\u{200b}");
+    let text = format!(
+        "The code task is deleted, but not all of its worktree. \
+         Close the programs that use this folder, then delete it yourself:\n{shown}"
+    );
+    Toast::problem(text).action("Copy path", move |_, cx| {
+        cx.write_to_clipboard(ClipboardItem::new_string(folder.clone()));
+    })
+}
+
 fn delete(app: &Entity<App>, id: &str, name: &str, cx: &gpui_kit::App) -> Dialog {
     let state = app.read(cx);
     let runs = state.store().task(id).is_some_and(|task| task.live);
@@ -122,7 +135,16 @@ fn delete(app: &Entity<App>, id: &str, name: &str, cx: &gpui_kit::App) -> Dialog
             // Many files take a while.
             Toast::new("Deleting the code task and its worktree…").show(cx);
         }
-        Toast::if_failed(app.update(cx, |app, cx| app.delete_task(id.clone(), also.get(), cx)), cx);
+        let done = app.update(cx, |app, cx| app.delete_task(id.clone(), also.get(), cx));
+        cx.spawn(async move |cx| {
+            let toast = match done.await {
+                Ok(None) => return,
+                Ok(Some(folder)) => still_there(folder),
+                Err(problem) => Toast::problem(problem),
+            };
+            cx.update(|cx| toast.show(cx));
+        })
+        .detach();
     })
     .risk();
     if !offer {

@@ -7,7 +7,7 @@ use companion_app::{
     shell::{self, Shell},
     ui,
 };
-use companion_client::{ClientEvent, Fake, NOT_SENT};
+use companion_client::{ClientEvent, DISCONNECTED, Fake, NOT_SENT};
 use companion_protocol::{
     DaemonEvent, Method, RpcError, agents, automations, chat, policy, projects, sandbox, settings,
 };
@@ -570,13 +570,13 @@ fn the_worktree_goes_too_when_the_owner_ticks_it(cx: &mut TestAppContext) {
     test.fake.on::<agents::Stop>(|_| Ok(stopped()));
     test.fake.on::<agents::Get>(|_| Ok(stopped()));
     test.fake.on::<projects::WorktreesList>(|_| Ok(worktrees(true)));
-    test.fake.on::<projects::WorktreesRemove>(|_| no("the folder is in use"));
+    test.fake.on::<projects::WorktreesRemove>(|_| no("cannot remove a locked working tree"));
     test.fake.on::<agents::Remove>(|_| no("the database is locked"));
     let (stop, tree, remove) = (agents::Stop::NAME, projects::WorktreesRemove::NAME, agents::Remove::NAME);
     delete_with_worktree(&mut test);
     assert_eq!(names(&test), [stop, tree], "never a review: the service would ask the owner again");
-    assert_eq!(test.calls::<projects::WorktreesList>(), [json!({ "projectId": "p1" })]);
-    assert!(test.there("The code task was not deleted. The folder is in use."));
+    assert_eq!(test.calls::<projects::WorktreesList>()[0], json!({ "projectId": "p1" }));
+    assert!(test.there("The code task was not deleted. Cannot remove a locked working tree."));
     assert_eq!(test.rows(), ["Fix the export"]);
 
     test.fake.on::<projects::WorktreesRemove>(|params| {
@@ -597,6 +597,80 @@ fn the_worktree_goes_too_when_the_owner_ticks_it(cx: &mut TestAppContext) {
     assert!(test.rows().is_empty());
 }
 
+/// A stopped task whose worktree is a folder that really is there, and stays there.
+fn in_a_real_folder(cx: &mut TestAppContext) -> (Test<'_>, String) {
+    let folder = std::env::temp_dir().to_string_lossy().into_owned();
+    let task = with(stopped(), json!({ "dir": folder }));
+    let test = open(daemon(Value::Null, json!([task.clone()])), cx);
+    test.fake.on::<agents::Get>(move |_| Ok(task.clone()));
+    test.fake.on::<agents::Remove>(|_| Ok(Value::Null));
+    list_folder(&test, &folder, json!({}));
+    (test, folder)
+}
+
+fn list_folder(test: &Test, folder: &str, more: Value) {
+    let tree = with(json!({ "id": "w3", "projectId": "p1", "path": folder }), more);
+    test.fake.on::<projects::WorktreesList>(move |_| Ok(json!([tree])));
+}
+
+fn left(folder: &str) -> String {
+    let folder = folder.replace('\\', "\\\u{200b}");
+    format!(
+        "The code task is deleted, but not all of its worktree. \
+         Close the programs that use this folder, then delete it yourself:\n{folder}"
+    )
+}
+
+/// Git deletes what it can and forgets the worktree, and only then says that it failed.
+#[gpui_kit::test]
+fn a_worktree_that_is_in_use_goes_in_part_and_the_rest_is_named(cx: &mut TestAppContext) {
+    let (mut test, folder) = in_a_real_folder(cx);
+    let fake = Arc::downgrade(&test.fake);
+    test.fake.on::<projects::WorktreesRemove>(move |_| {
+        fake.upgrade().unwrap().on::<projects::WorktreesList>(|_| Ok(worktrees(false)));
+        no("git worktree: error: failed to delete: Permission denied")
+    });
+    test.fake.on::<agents::Remove>(|_| no("the database is locked"));
+    delete_with_worktree(&mut test);
+    let half = format!("The code task was not deleted. What is left of its worktree is in {folder}.");
+    assert!(test.there(&format!("{half} The database is locked.")));
+    assert_eq!(test.rows(), ["Fix the export"]);
+
+    // Git does not list it any more, and the second try still comes to an end.
+    test.fake.on::<agents::Remove>(|_| Ok(Value::Null));
+    delete_with_worktree(&mut test);
+    assert_eq!(test.calls::<projects::WorktreesRemove>().len(), 1);
+    assert!(test.rows().is_empty());
+    assert!(test.there(&left(&folder)));
+    test.click("Copy path");
+    let copied = test.cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied, Some(folder));
+}
+
+/// The service stops git when it takes too long. Then `.git` is gone, but git still lists the worktree.
+#[gpui_kit::test]
+fn a_worktree_that_took_too_long_goes_in_part(cx: &mut TestAppContext) {
+    let (mut test, folder) = in_a_real_folder(cx);
+    let (fake, path) = (Arc::downgrade(&test.fake), folder.clone());
+    test.fake.on::<projects::WorktreesRemove>(move |_| {
+        let tree = json!([{ "id": "w3", "projectId": "p1", "path": path, "prunable": true }]);
+        fake.upgrade().unwrap().on::<projects::WorktreesList>(move |_| Ok(tree.clone()));
+        no("git worktree: context deadline exceeded")
+    });
+    delete_with_worktree(&mut test);
+    assert!(test.rows().is_empty() && test.there(&left(&folder)));
+}
+
+/// For a worktree without `.git`, the service only makes git forget it.
+#[gpui_kit::test]
+fn a_folder_that_stays_is_named_even_when_the_service_is_content(cx: &mut TestAppContext) {
+    let (mut test, folder) = in_a_real_folder(cx);
+    list_folder(&test, &folder, json!({ "prunable": true }));
+    test.fake.on::<projects::WorktreesRemove>(|_| Ok(Value::Null));
+    delete_with_worktree(&mut test);
+    assert!(test.rows().is_empty() && test.there(&left(&folder)));
+}
+
 #[gpui_kit::test]
 fn a_worktree_is_never_deleted_under_a_task_that_runs(cx: &mut TestAppContext) {
     let mut test = open(daemon(Value::Null, json!([running()])), cx);
@@ -608,27 +682,20 @@ fn a_worktree_is_never_deleted_under_a_task_that_runs(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_worktree_that_the_service_does_not_know_is_not_called_deleted(cx: &mut TestAppContext) {
-    let here = json!({ "dir": std::env::temp_dir() });
-    let task = with(stopped(), here);
-    let mut test = open(daemon(Value::Null, json!([task.clone()])), cx);
-    test.fake.on::<agents::Get>(move |_| Ok(task.clone()));
-    test.fake.on::<projects::WorktreesList>(|_| Ok(worktrees(false)));
-    delete_with_worktree(&mut test);
-    assert!(names(&test).is_empty());
-    let why = "The service does not know its worktree. You can delete the code task without it.";
-    assert!(test.there(&format!("The code task was not deleted. {why}")));
-}
-
-#[gpui_kit::test]
 fn an_answer_that_never_came_is_said_in_full(cx: &mut TestAppContext) {
     let mut test = open(daemon(Value::Null, json!([stopped()])), cx);
     let late = || Err(RpcError::new("timeout", "call timed out"));
     test.fake.on::<agents::Get>(|_| Ok(stopped()));
     test.fake.on::<projects::WorktreesList>(|_| Ok(worktrees(true)));
+    let part = "The code task was not deleted, but a part of its worktree may be.";
+    test.fake.on::<projects::WorktreesRemove>(|_| Err(RpcError::new(DISCONNECTED, "It may have run.")));
+    delete_with_worktree(&mut test);
+    assert!(test.there(&format!("{part} It may have run.")));
+    test.fake.on::<projects::WorktreesRemove>(|_| Err(RpcError::new(NOT_SENT, "Nothing was sent.")));
+    delete_with_worktree(&mut test);
+    assert!(test.there("The code task was not deleted. Nothing was sent."));
     test.fake.on::<projects::WorktreesRemove>(move |_| late());
     delete_with_worktree(&mut test);
-    let part = "The code task was not deleted, but a part of its worktree may be.";
     assert!(test.there(&format!("{part} The service did not answer in time.")));
     test.fake.on::<agents::SetPinned>(move |_| late());
     test.right_click("Fix the export");
