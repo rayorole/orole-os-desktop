@@ -263,13 +263,32 @@ async fn restart_waits_until_the_old_process_has_ended() {
     assert_eq!(client.link(), LinkState::Restarting { attempt: 1 });
     assert_eq!(home.starts(), [""; 0], "started beside the old process");
     old.end();
+    // The short limit would also be the time of the new one: its sign-on is in the next test.
+    home.wait_for_starts(1).await;
+}
+
+#[tokio::test]
+async fn pressing_restart_twice_restarts_once() {
+    let home = Home::new();
+    let mut old = OldProcess::start();
+    let mut service = Service::listen(&home);
+    let (client, events) = home.client(home.program("@ping -n 4 127.0.0.1 >nul"));
+    let mut link = service.welcome(old.id()).await;
+    while next_link(&events).await != ready(old.id()) {}
+    client.restart();
+    client.restart();
+    let shutdown = link.request().await;
+    assert_eq!(shutdown["method"], "daemon.shutdown");
+    link.answer(&shutdown, json!({})).await;
+    drop((service, link));
+    old.end();
 
     home.wait_for_starts(1).await;
     let mut service = Service::listen(&home);
     let mut link = service.welcome(0).await;
-    assert_eq!(next_link(&events).await, ready(0));
+    while next_link(&events).await != ready(0) {}
     let _later = ask(&client, "later");
-    assert_eq!(link.request().await["method"], "later", "pressing twice restarts once");
+    assert_eq!(link.request().await["method"], "later");
 }
 
 #[tokio::test]

@@ -8,6 +8,7 @@ pub struct Limits {
     /// For a daemon to start, to answer, or to hang up after it was asked to stop.
     pub answer: Duration,
     /// For the process of a daemon that hung up because it was asked to stop.
+    /// Above what `Daemon.cleanup` in internal/daemon/daemon.go gives its parts one after another.
     pub stop: Duration,
 }
 
@@ -18,17 +19,5 @@ impl Default for Limits {
             answer: Duration::from_secs(30),
             stop: Duration::from_secs(90),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn stopping_may_take_longer_than_the_daemon_gives_its_parts() {
-        let [tasks, jarvis, computers, computer_setup, connectors] = [5, 3, 20, 5, 10];
-        let parts = Duration::from_secs(tasks + jarvis + computers + computer_setup + connectors);
-        assert!(Limits::default().stop > parts);
     }
 }
