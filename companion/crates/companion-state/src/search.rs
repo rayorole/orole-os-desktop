@@ -98,6 +98,16 @@ impl Command {
             Self::Quit => "Quit Companion",
         }
     }
+
+    /// What finds it. Quit only by asking for it, with at least two letters, so that a search for
+    /// "companion" or a stray "q" never offers it first.
+    fn found_by(self, query: &[&str]) -> Option<u8> {
+        match self {
+            Self::Quit if query.iter().any(|word| word.chars().count() < 2) => None,
+            Self::Quit => rank(query, "quit exit", ""),
+            _ => rank(query, &fold(self.name()), ""),
+        }
+    }
 }
 
 /// Everything with all words of the query, best first. Case and accents do not matter.
@@ -133,7 +143,9 @@ pub fn search(store: &Store, query: &str) -> Vec<Hit> {
         look(Found::Settings(tab), tab.name().into(), tab.words());
     }
     for command in Command::ALL {
-        look(Found::Command(command), command.name().into(), "");
+        if let Some(rank) = command.found_by(&query) {
+            hits.push((rank, Hit { found: Found::Command(command), name: command.name().into() }));
+        }
     }
 
     hits.sort_by_key(|(rank, _)| *rank);

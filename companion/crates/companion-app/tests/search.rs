@@ -249,6 +249,18 @@ fn arrows_choose_and_enter_opens(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_first_line_not_chosen_by_hand_gives_way_to_messages(cx: &mut TestAppContext) {
+    let mut test = open(daemon(), cx);
+    test.open_search();
+    test.write("set");
+    test.pass(50);
+    assert_eq!(test.lines().first().map(String::as_str), Some("Settings"), "before the messages");
+    test.pass(600);
+    test.press("enter");
+    assert_eq!(test.route(), Route::Bot("b2".into()), "the first line once they are there");
+}
+
+#[gpui_kit::test]
 fn escape_closes_and_gives_the_focus_back(cx: &mut TestAppContext) {
     let mut test = open(daemon(), cx);
     let before = test.cx.update(|window, cx| window.focused(cx));

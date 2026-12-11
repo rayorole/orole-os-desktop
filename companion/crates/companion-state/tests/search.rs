@@ -28,6 +28,7 @@ fn finds_bots_tasks_projects_settings_and_commands() {
     assert_eq!(found, [Found::Bot("b".into()), Found::Task("t".into()), Found::Project("web".into())]);
     assert_eq!(search(&store, "new bot")[0].found, Found::Command(Command::NewBot));
     assert_eq!(search(&store, "quit")[0].found, Found::Command(Command::Quit));
+    assert_eq!(search(&store, "exit")[0].found, Found::Command(Command::Quit));
     assert_eq!(search(&store, "ai acc")[0].found, Found::Settings(Tab::AiAccounts));
     // By what is on the tab, too.
     let theme = &search(&store, "theme")[0];
@@ -72,4 +73,15 @@ fn old_tasks_are_always_found() {
     let store = store(vec![], vec![titled("t", "Ancient", 1)]);
     assert!(sidebar(&store).projects.is_empty());
     assert_eq!(search(&store, "ancient")[0].found, Found::Task("t".into()));
+}
+
+#[test]
+fn quit_is_found_only_by_asking_for_it() {
+    let store = store(vec![], vec![]);
+    for query in ["companion", "comp", "q"] {
+        assert!(
+            !search(&store, query).iter().any(|hit| hit.found == Found::Command(Command::Quit)),
+            "{query}"
+        );
+    }
 }

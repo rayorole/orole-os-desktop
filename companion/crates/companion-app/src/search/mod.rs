@@ -50,6 +50,8 @@ pub struct Search {
     archived: Vec<Bot>,
     lines: Vec<Line>,
     at: Option<usize>,
+    /// Whether `at` was chosen by hand since the last key.
+    stepped: bool,
     /// Each key asks again; an answer to an older question is dropped.
     asked: u64,
     asking: Task<()>,
@@ -106,6 +108,7 @@ impl Search {
             archived: vec![],
             lines: lines::start(),
             at: Some(0),
+            stepped: false,
             asked: 0,
             asking: Task::ready(()),
             restoring: None,
@@ -133,6 +136,7 @@ impl Search {
         }
         self.asking = Task::ready(());
         self.asked += 1;
+        self.stepped = false;
         match self.before.take() {
             Some(before) => before.focus(window, cx),
             None => window.blur(cx),
@@ -191,10 +195,12 @@ impl Search {
         })
     }
 
-    /// The lines again, keeping the one that was chosen when it is still there.
+    /// The lines again, keeping the one chosen with the arrows when it is still there. A first line
+    /// nobody chose gives way, so Enter never acts on a line that new results pushed down.
     fn find(&mut self, cx: &mut Context<Self>) {
         let text = self.text(cx);
-        let was = self.at.and_then(|at| self.lines.get(at)).map(|line| line.item.clone());
+        let was = self.at.filter(|_| self.stepped).and_then(|at| self.lines.get(at));
+        let was = was.map(|line| line.item.clone());
         self.lines = if text.is_empty() {
             lines::start()
         } else {
@@ -221,6 +227,7 @@ impl Search {
             (Some(at), false) => (at + count - 1) % count,
         };
         self.at = Some(at);
+        self.stepped = true;
         self.scroll.scroll_to_item(at);
         cx.notify();
     }
@@ -403,6 +410,7 @@ impl Search {
             .on_mouse_move(cx.listener(move |this, _, _, cx| {
                 if this.at != Some(index) {
                     this.at = Some(index);
+                    this.stepped = true;
                     cx.notify();
                 }
             }))
