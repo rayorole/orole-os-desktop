@@ -103,8 +103,13 @@ those runs a click put the caret in the message box first.
   gave the same memory (69 MB working set, 79 to 81 MB private). The second 3 runs of "Home moving" at 1280x800 are
   the CPU readings of these memory runs.
 - Every run in this table stayed between 65 and 75 MB working set.
-- In every idle run no pixel changed within 0.3 s, also with the caret in the message box: it did not blink there.
-  Home Still and Off take 0.1 to 0.6% while the Automations page takes nothing; the cause was not looked into.
+- In every idle run no pixel changed within the one 0.3 s check, also with the caret in the message box. That check
+  was too short: the review saw the caret blink every 0.5 s in a window that was not in front, 40 s after the last key.
+  Home Still and Off took 0.1 to 0.6% while the Automations page took nothing, most likely for that blink.
+- After that review the caret stops blinking 5 s after the last key, as Windows does (`CaretTimeout`). Measured again
+  on 2026-12-11 (release build of that change on top of `841edc5`, Home Still, not in front, 3 runs): after a click into the
+  message box 8 of 19 pictures 100 ms apart differed in the caret only; 10 s later 0 of 19 differed, and the app took
+  0.00% of one core over the next 15 s.
 
 **Not measured.**
 - Switching chats within 100 ms and a key press visible in the next frame or two: phase 2 has no chat view yet.

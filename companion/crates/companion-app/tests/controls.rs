@@ -882,3 +882,44 @@ fn the_box_grows_with_its_text(cx: &mut TestAppContext) {
     assert_eq!(three - one, px(40.));
     assert_eq!(many - one, px(140.), "eight lines at most");
 }
+
+struct Field(Entity<gpui_kit::component::input::InputState>);
+
+impl Render for Field {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child(gpui_kit::component::input::Input::new(&self.0))
+    }
+}
+
+/// As on Windows, the caret stops blinking a while after the last key, so a still window draws nothing.
+#[gpui_kit::test]
+fn the_caret_rests_a_while_after_the_last_key(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        ui::init(cx);
+        ui::set_theme(&companion_theme::Theme::default(), true, cx);
+    });
+    let (field, cx) = cx.add_window_view(|window, cx| {
+        Field(cx.new(|cx| gpui_kit::component::input::InputState::new(window, cx)))
+    });
+    let input = field.read_with(cx, |field, _| field.0.clone());
+    cx.update(|window, cx| {
+        window.activate_window();
+        input.focus_handle(cx).focus(window, cx);
+    });
+    let draws = Rc::new(Cell::new(0));
+    let count = draws.clone();
+    let _seen = cx.update(|_, cx| cx.observe(&input, move |_, _| count.set(count.get() + 1)));
+    cx.update(|window, cx| window.input("Half a thought", cx));
+    cx.run_until_parked();
+
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    assert!(draws.get() > 1, "it blinks just after typing");
+    cx.executor().advance_clock(Duration::from_secs(5));
+    cx.run_until_parked();
+    let settled = draws.get();
+    cx.executor().advance_clock(Duration::from_secs(3));
+    cx.run_until_parked();
+    assert_eq!(draws.get(), settled, "it still blinks long after the last key");
+}

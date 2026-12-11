@@ -174,8 +174,11 @@ impl UiTheme {
     }
 }
 
+/// Windows stops the caret blinking this long after the last key (CaretTimeout), and so does the app.
+const CARET_REST: std::time::Duration = std::time::Duration::from_secs(5);
+
 fn set_kit_theme(ui: &UiTheme, cx: &mut App) {
-    use component::{Theme, ThemeMode, scroll::ScrollbarMode};
+    use component::{Theme, ThemeMode, input::CursorBlink, scroll::ScrollbarMode};
     // The mode loads the kit's own colours, so ours go over them in a second step.
     Theme::change(if ui.dark { ThemeMode::Dark } else { ThemeMode::Light }, None, cx);
     Theme::update(cx, |kit| {
@@ -192,6 +195,7 @@ fn set_kit_theme(ui: &UiTheme, cx: &mut App) {
         kit.input = ui.input;
         kit.ring = ui.focus;
         kit.caret = ui.foreground;
+        kit.cursor_blink = CursorBlink::default().with_idle_timeout(CARET_REST);
         kit.selection = ui.brand.opacity(0.28);
         kit.muted = ui.accent;
         kit.muted_foreground = ui.faint;
