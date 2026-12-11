@@ -1,0 +1,20 @@
+{
+  "full": {
+    "id": "proposal-1",
+    "botId": "bot-1",
+    "name": "weekly-report",
+    "description": "Writes the weekly report.",
+    "body": "# Weekly report\n\nList what changed.",
+    "status": "pending",
+    "createdAt": 1767225600123
+  },
+  "zero": {
+    "id": "",
+    "botId": "",
+    "name": "",
+    "description": "",
+    "body": "",
+    "status": "",
+    "createdAt": 0
+  }
+}

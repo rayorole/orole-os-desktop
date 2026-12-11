@@ -1,0 +1,28 @@
+{
+  "full": {
+    "id": "project-1",
+    "name": "atlas",
+    "machineId": "local",
+    "path": "C:\\Projects\\atlas",
+    "remoteUrl": "https://github.com/example/atlas.git",
+    "lastOpened": 1767225660,
+    "createdAt": 1767225600,
+    "worktreeRoot": "C:\\Projects\\worktrees",
+    "worktreeRootCustom": true,
+    "missing": true,
+    "isGit": true
+  },
+  "zero": {
+    "id": "",
+    "name": "",
+    "machineId": "",
+    "path": "",
+    "remoteUrl": "",
+    "lastOpened": 0,
+    "createdAt": 0,
+    "worktreeRoot": "",
+    "worktreeRootCustom": false,
+    "missing": false,
+    "isGit": false
+  }
+}

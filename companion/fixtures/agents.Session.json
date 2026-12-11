@@ -1,0 +1,210 @@
+{
+  "full": {
+    "id": "task-1",
+    "kind": "claude",
+    "machine": "local",
+    "project": "C:\\Projects\\atlas",
+    "projectId": "project-1",
+    "dir": "C:\\Projects\\worktrees\\fix-login",
+    "branch": "orole/fix-login",
+    "baseRef": "0123456789abcdef0123456789abcdef01234567",
+    "worktreeOwned": true,
+    "model": "opus",
+    "reasoning": "high",
+    "title": "Fix the login",
+    "pinned": true,
+    "task": "The login fails on Windows.",
+    "mode": "structured",
+    "command": "claude",
+    "permissionMode": "manual",
+    "pid": 4321,
+    "status": "needs-you",
+    "live": true,
+    "followup": {
+      "attachments": true,
+      "model": true,
+      "reasoning": true,
+      "reason": "Effort can change when the task has ended.",
+      "permissionMode": true,
+      "permissionModeRestarts": true,
+      "permissionModeReason": "Wait until the task is idle."
+    },
+    "activity": "bun test",
+    "tail": "18 passed",
+    "lastMessage": "The test passes now.",
+    "agentSessionId": "cli-session-1",
+    "terminalId": "terminal-1",
+    "transcriptRef": "C:\\Projects\\transcript.jsonl",
+    "parentId": "task-0",
+    "prUrl": "https://github.com/example/atlas/pull/7",
+    "prNumber": 7,
+    "group": "group-1",
+    "chain": [
+      "automation-1"
+    ],
+    "owner": "bot:bot-1",
+    "callId": "phone-1",
+    "review": "sent-back",
+    "reviewNote": "Add a test.",
+    "checkState": "failing",
+    "checkCommand": "bun test",
+    "checkOutput": "1 failed",
+    "files": 3,
+    "additions": 40,
+    "deletions": 12,
+    "turns": 2,
+    "prompts": 3,
+    "toolCalls": 9,
+    "failedTools": 1,
+    "subagents": 2,
+    "tokens": 1800,
+    "billed": {
+      "input": 900,
+      "output": 300,
+      "cacheRead": 15000,
+      "cacheWrite": 600,
+      "reasoning": 100,
+      "total": 16800,
+      "work": 1800,
+      "costUsd": 0.42,
+      "unpriced": [
+        "claude/opus"
+      ]
+    },
+    "pending": [
+      {
+        "id": "perm-1",
+        "tool": "Bash",
+        "summary": "bun test",
+        "input": {
+          "command": "bun test"
+        },
+        "inputJSON": "{\"command\":\"bun test\"}",
+        "at": "2026-01-01T00:00:00.123Z"
+      }
+    ],
+    "usage": {
+      "source": "claude",
+      "inputTokens": 900,
+      "outputTokens": 300,
+      "cachedTokens": 15000,
+      "contextTokens": 16200,
+      "contextWindow": 200000,
+      "at": "2026-01-01T00:00:00.123Z",
+      "breakdown": {
+        "model": "opus",
+        "usedTokens": 16200,
+        "windowTokens": 200000,
+        "autoCompactTokens": 160000,
+        "categories": [
+          {
+            "name": "Memory files",
+            "tokens": 1200,
+            "kind": "used",
+            "items": [
+              {
+                "name": "AGENTS.md",
+                "detail": "Project",
+                "tokens": 1200
+              }
+            ]
+          }
+        ],
+        "at": "2026-01-01T00:00:00.123Z"
+      }
+    },
+    "questions": [
+      {
+        "id": "question-1",
+        "questions": [
+          {
+            "id": "q1",
+            "header": "Database",
+            "prompt": "Which database?",
+            "options": [
+              {
+                "id": "sqlite",
+                "label": "SQLite",
+                "description": "One file"
+              }
+            ],
+            "multiple": true,
+            "allowText": true,
+            "secret": true
+          }
+        ],
+        "at": "2026-01-01T00:00:00.123Z",
+        "expiresAt": "2026-01-01T00:05:00.123Z"
+      }
+    ],
+    "queue": [
+      {
+        "id": "queue-1",
+        "text": "Then update the docs.",
+        "model": "opus",
+        "reasoning": "high",
+        "state": "paused",
+        "error": "The service restarted.",
+        "createdAt": "2026-01-01T00:00:00.123Z"
+      }
+    ],
+    "result": "Done.",
+    "error": "The process ended.",
+    "exitCode": 1,
+    "startedAt": "2026-01-01T00:00:00.123Z",
+    "endedAt": "2026-01-01T01:00:00.123Z",
+    "updatedAt": "2026-01-01T01:00:00.123Z"
+  },
+  "zero": {
+    "id": "",
+    "kind": "",
+    "machine": "",
+    "project": "",
+    "dir": "",
+    "branch": "",
+    "baseRef": "",
+    "worktreeOwned": false,
+    "model": "",
+    "title": "",
+    "task": "",
+    "mode": "",
+    "permissionMode": "",
+    "pid": 0,
+    "status": "",
+    "live": false,
+    "followup": {
+      "attachments": false,
+      "model": false,
+      "reasoning": false,
+      "reason": "",
+      "permissionMode": false,
+      "permissionModeRestarts": false,
+      "permissionModeReason": ""
+    },
+    "activity": "",
+    "tail": "",
+    "lastMessage": "",
+    "agentSessionId": "",
+    "terminalId": "",
+    "transcriptRef": "",
+    "parentId": "",
+    "prUrl": "",
+    "prNumber": 0,
+    "group": "",
+    "review": "",
+    "reviewNote": "",
+    "checkState": "",
+    "checkCommand": "",
+    "checkOutput": "",
+    "files": 0,
+    "additions": 0,
+    "deletions": 0,
+    "turns": 0,
+    "prompts": 0,
+    "pending": null,
+    "result": "",
+    "error": "",
+    "startedAt": "0001-01-01T00:00:00Z",
+    "updatedAt": "0001-01-01T00:00:00Z"
+  }
+}

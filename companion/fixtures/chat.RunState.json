@@ -1,0 +1,12 @@
+{
+  "full": {
+    "botId": "bot-1",
+    "running": true,
+    "messageId": "msg-1",
+    "paused": true
+  },
+  "zero": {
+    "botId": "",
+    "running": false
+  }
+}

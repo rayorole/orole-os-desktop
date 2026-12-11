@@ -1,0 +1,43 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+companion-protocol = { path = "crates/companion-protocol" }
+companion-client = { path = "crates/companion-client" }
+companion-state = { path = "crates/companion-state" }
+companion-theme = { path = "crates/companion-theme" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+async-channel = "2"
+bitflags = "2"
+futures = "0.3"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt", "net", "io-util", "time", "sync", "macros"] }
+unicode-normalization = "0.1"
+uuid = { version = "1", features = ["v4"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_Pipes", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
+gpui-kit = { version = "=0.13.0", default-features = false, features = ["component", "assets", "gpui-fast"] }
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+
+[profile.release]
+strip = "symbols"
+lto = "thin"
+codegen-units = 1
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false

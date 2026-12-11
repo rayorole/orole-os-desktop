@@ -1,0 +1,102 @@
+{
+  "attachment": {
+    "type": "attachment",
+    "name": "notes.pdf",
+    "attachmentId": "att-1",
+    "mime": "application/pdf",
+    "size": 2048
+  },
+  "call": {
+    "type": "call",
+    "id": "phone-1",
+    "name": "outbound",
+    "status": "completed",
+    "summary": "$0.13",
+    "durationMs": 65000,
+    "title": "The build failed"
+  },
+  "citation": {
+    "type": "citation",
+    "url": "https://example.com/a",
+    "title": "Example",
+    "snippet": "An example page."
+  },
+  "computer": {
+    "type": "computer",
+    "text": "Waiting for you",
+    "id": "computer",
+    "name": "ask_user_to_take_over",
+    "status": "waiting",
+    "summary": "Opened the browser",
+    "botId": "bot-1",
+    "title": "Using the computer"
+  },
+  "delegation": {
+    "type": "delegation",
+    "text": "Check the numbers.",
+    "id": "delegation-1",
+    "name": "Grace",
+    "status": "done",
+    "summary": "Handed off",
+    "botId": "bot-2"
+  },
+  "hiddenText": {
+    "type": "text",
+    "text": "Introduce yourself.",
+    "hidden": true
+  },
+  "memory": {
+    "type": "memory",
+    "text": "Memory updated"
+  },
+  "notice": {
+    "type": "notice",
+    "text": "Summarised 40 earlier messages."
+  },
+  "question": {
+    "type": "question",
+    "text": "Which day suits you?",
+    "choices": [
+      {
+        "label": "Monday",
+        "description": "In the morning"
+      },
+      {
+        "label": "Tuesday"
+      }
+    ]
+  },
+  "reasoning": {
+    "type": "reasoning",
+    "text": "The user wants a plan."
+  },
+  "report": {
+    "type": "report",
+    "text": "# Heat pumps\n\nThey move heat.",
+    "title": "Heat pumps"
+  },
+  "task": {
+    "type": "task",
+    "id": "task-1",
+    "name": "claude",
+    "title": "Fix the login"
+  },
+  "text": {
+    "type": "text",
+    "text": "Hé **Ada** 👋"
+  },
+  "tool": {
+    "type": "tool",
+    "id": "call-1",
+    "name": "web_search",
+    "status": "done",
+    "summary": "5 results",
+    "durationMs": 1200
+  },
+  "ui": {
+    "type": "ui",
+    "id": "show_todo_list",
+    "name": "todo",
+    "spec": "{\"items\":[{\"id\":\"a\",\"text\":\"Pack\",\"status\":\"active\"}]}"
+  }
+}

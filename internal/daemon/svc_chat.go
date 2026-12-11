@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"github.com/rayorole/orole-os-desktop/internal/chat"
 	"github.com/rayorole/orole-os-desktop/internal/ipc"
@@ -74,6 +75,27 @@ func (d *Daemon) registerChat() {
 		}
 		return none{}, chatError(err)
 	})
+	handle(d, "chat.bots.archived", func(ctx context.Context, _ none) ([]chat.Bot, error) {
+		out, err := m.ArchivedBots(ctx)
+		return out, chatError(err)
+	})
+	var restoring sync.Mutex // a second restore must not delete the computer of a bot that the first one brought back
+	handle(d, "chat.bots.restore", func(ctx context.Context, p chat.BotRef) (chat.Bot, error) {
+		restoring.Lock()
+		defer restoring.Unlock()
+		if err := d.deleteArchivedComputer(ctx, p.ID); err != nil {
+			return chat.Bot{}, err
+		}
+		out, err := m.RestoreBot(ctx, p.ID)
+		if err != nil {
+			return chat.Bot{}, chatError(err)
+		}
+		d.audit("chat.bot.restore", p.ID, "allowed", "Bot restored")
+		if d.jarvisRecheck(ctx, out) { // jarvisSweep skips archived bots
+			out, err = m.Bot(ctx, p.ID)
+		}
+		return out, chatError(err)
+	})
 	handle(d, "chat.bots.export", func(ctx context.Context, p chat.BotRef) (chat.BotExport, error) {
 		out, err := m.ExportBot(ctx, p.ID)
 		return out, chatError(err)
@@ -87,6 +109,14 @@ func (d *Daemon) registerChat() {
 	})
 	handle(d, "chat.messages.list", func(ctx context.Context, p chat.MessagesRequest) (chat.MessagePage, error) {
 		out, err := m.Messages(ctx, p)
+		return out, chatError(err)
+	})
+	handle(d, "chat.messages.search", func(ctx context.Context, p chat.MessageSearchRequest) ([]chat.MessageHit, error) {
+		out, err := m.SearchMessages(ctx, p)
+		return out, chatError(err)
+	})
+	handle(d, "chat.messages.around", func(ctx context.Context, p chat.MessagesAroundRequest) (chat.MessageWindow, error) {
+		out, err := m.MessagesAround(ctx, p)
 		return out, chatError(err)
 	})
 	handle(d, "chat.send", func(ctx context.Context, p chat.SendRequest) (chat.Message, error) {

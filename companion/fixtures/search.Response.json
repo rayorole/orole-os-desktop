@@ -1,0 +1,26 @@
+{
+  "full": {
+    "results": [
+      {
+        "provider": "files:local",
+        "id": "C:\\Projects\\atlas\\main.go",
+        "title": "main.go",
+        "subtitle": "C:\\Projects\\atlas",
+        "kind": "file",
+        "score": 90.5,
+        "action": {
+          "isDir": "false",
+          "path": "C:\\Projects\\atlas\\main.go",
+          "provider": "local",
+          "view": "files"
+        }
+      }
+    ],
+    "errors": {
+      "files:git": "context deadline exceeded"
+    }
+  },
+  "zero": {
+    "results": null
+  }
+}

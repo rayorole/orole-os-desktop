@@ -145,6 +145,39 @@ func TestAgentsSettingSweepsJarvisOff(t *testing.T) {
 	waitNotice(t, d, "Jarvis turned off for Atlas")
 }
 
+// The sweep skips archived bots, so a restore applies the same rule.
+func TestRestoringABotChecksJarvisAgain(t *testing.T) {
+	d := jarvisDaemon(t)
+	ctx := context.Background()
+	setAgents(t, d, `{"botYolo":true}`)
+	b, err := d.Chat.SaveBot(ctx, jarvisBotInput(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := dialDaemon(t, d)
+	archiveAndRestore := func() (got chat.Bot) {
+		t.Helper()
+		if err := c.Call(ctx, "chat.bots.archive", chat.BotRef{ID: b.ID}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Call(ctx, "chat.bots.restore", chat.BotRef{ID: b.ID}, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := archiveAndRestore(); !got.Config.Jarvis.Enabled {
+		t.Fatal("Jarvis went off although the bot still has full permissions")
+	}
+	setAgents(t, d, `{"botYolo":false}`)
+	if got := archiveAndRestore(); got.Config.Jarvis.Enabled || got.Config.ToolAccess != chat.ToolAccessAll {
+		t.Fatalf("restored without full permissions: %+v", got.Config)
+	}
+	if got, err := d.Chat.Bot(ctx, b.ID); err != nil || got.Config.Jarvis.Enabled {
+		t.Fatalf("stored: %+v %v", got.Config, err)
+	}
+	waitNotice(t, d, "Jarvis turned off for Atlas")
+}
+
 func TestJarvisDisableClearsFlag(t *testing.T) {
 	d := jarvisDaemon(t)
 	ctx := context.Background()

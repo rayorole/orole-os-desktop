@@ -465,7 +465,7 @@ func (m *Manager) Bots(ctx context.Context) ([]Bot, error) {
 	}
 	m.mu.Lock()
 	for i := range bots {
-		bots[i].Running = m.chatRunningLocked(bots[i].ID)
+		m.setLiveLocked(&bots[i])
 	}
 	m.mu.Unlock()
 	return bots, nil
@@ -478,16 +478,17 @@ func (m *Manager) Bot(ctx context.Context, id string) (Bot, error) {
 		return Bot{}, err
 	}
 	m.mu.Lock()
-	b.Running = m.chatRunningLocked(id)
+	m.setLiveLocked(&b)
 	m.mu.Unlock()
 	return b, nil
 }
 
-// chatRunningLocked reports whether the chat sees the bot's worker running: one that so far only answered in a call's
+// setLiveLocked fills in what the bot's worker is doing, as the chat sees it: one that so far only answered in a call's
 // thread is not announced to the chat (runState.shown). m.mu must be held.
-func (m *Manager) chatRunningLocked(botID string) bool {
-	st := m.runs[botID]
-	return st != nil && st.shown
+func (m *Manager) setLiveLocked(b *Bot) {
+	st := m.runs[b.ID]
+	b.Running = st != nil && st.shown
+	b.Paused = st != nil && st.paused
 }
 
 // SaveCheck runs before a bot with Jarvis enabled is saved. stored is the bot as saved now (nil when creating). It
@@ -618,6 +619,21 @@ func (m *Manager) ArchiveBot(ctx context.Context, id string) error {
 	return err
 }
 
+// ArchivedBots lists archived bots, newest archived first.
+func (m *Manager) ArchivedBots(ctx context.Context) ([]Bot, error) {
+	return m.store.archivedBots(ctx)
+}
+
+// RestoreBot brings an archived bot back with its settings, conversation and memory, but without grants to shared memory
+// that was deleted meanwhile. Its own computer does not come back: the daemon deletes it.
+func (m *Manager) RestoreBot(ctx context.Context, id string) (Bot, error) {
+	if err := m.store.restoreBot(ctx, id); err != nil {
+		return Bot{}, err
+	}
+	m.publishBot(id, "restored")
+	return m.Bot(ctx, id)
+}
+
 // ExportBot returns the portable form of a bot: settings and instructions, never memory, messages
 // or secrets. Grants that name local resources (delegates, memory scopes, MCP tools, skills) and
 // trust settings (tool access, code task defaults) are left out: an imported file must not be able
@@ -663,6 +679,14 @@ func (m *Manager) Messages(ctx context.Context, req MessagesRequest) (MessagePag
 		return MessagePage{}, err
 	}
 	return m.store.pageMessages(ctx, req)
+}
+
+// MessagesAround returns the part of a conversation around one message.
+func (m *Manager) MessagesAround(ctx context.Context, req MessagesAroundRequest) (MessageWindow, error) {
+	if _, err := m.store.getBot(ctx, req.BotID, false); err != nil {
+		return MessageWindow{}, err
+	}
+	return m.store.messagesAround(ctx, req)
 }
 
 // CallMessages returns the spoken turns of a phone call in order (see Message.CallID), without the daemon cues

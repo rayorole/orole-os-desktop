@@ -1,0 +1,24 @@
+{
+  "full": {
+    "botId": "bot-1",
+    "key": "signal-1",
+    "label": "web_search: weather",
+    "count": 5,
+    "days": 3,
+    "ready": true,
+    "answered": true,
+    "firstAt": 1767225600123,
+    "lastAt": 1767225601123
+  },
+  "zero": {
+    "botId": "",
+    "key": "",
+    "label": "",
+    "count": 0,
+    "days": 0,
+    "ready": false,
+    "answered": false,
+    "firstAt": 0,
+    "lastAt": 0
+  }
+}

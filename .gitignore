@@ -28,3 +28,6 @@ relay/.wrangler/
 
 # nix build output links of the guest image flake
 /guest/result*
+
+# Companion (Rust)
+/companion/target/

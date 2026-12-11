@@ -8,6 +8,23 @@ notes. See `docs/development/updates.md`.
 
 ## Unreleased
 
+### Added
+- The daemon can bring an archived bot back with its settings, conversation and memory, search the messages of all bots, open a conversation around one message, and say whether a bot's queue is paused. The new Companion app uses this; nothing changes in the Orole OS window.
+- Companion, a new native Windows app written in Rust on GPUI that will replace the Orole OS window (`companion/`, decision record 0008). It works on the same daemon and data as Orole OS. It is not packaged yet: developers start it with `companion\dev.ps1`, which gives it a data folder of its own. This first version has:
+  - A window with its own title bar that opens where it was last closed, unless that place is on no screen any more. Closing it hides it to the tray (Open, Quit), or minimises it when no tray icon could be added, for example while Explorer is not running. "Quit Companion" in search ends it either way. A second start of Companion for the same data folder shows the first window instead of opening another.
+  - A sidebar with your bots and your code tasks in separate sections, each with a mark for what it is doing (working, waiting for you, failed, new). A row's menu archives a bot or deletes a code task after asking. Bot chats, code tasks, Automations, Apps and skills, and Settings have their place, and say that they are still in Orole OS for now.
+  - Home: a box to send one message to a bot or start one code task, with the last bot and project chosen again, and the companion drawn in moving text characters above it. The scene only moves while the window is in front, and the caret stops blinking 5 seconds after the last key, as elsewhere in Windows. Making a new bot has its own page.
+  - Search with Ctrl+K or the search button: bots, code tasks, messages of all bots, settings pages and commands, and archived bots, which you can restore from there. A message found this way opens its bot's page for now; the chat itself comes in a later phase.
+  - A line at the top when the daemon stops: Companion starts it again up to three times, keeps what you typed and fetches the screen again; after that it offers Try again and Open logs. An older daemon is only restarted after you say yes.
+  - Keys: Ctrl+K search, Ctrl+N new, Ctrl+B sidebar, Ctrl+, settings, Alt+Left back, Ctrl+Shift+0 back to the standard look.
+  - The ready themes are CSS tokens in the format of shadcn/ui, light and dark following Windows. Choosing or pasting a theme in Settings comes later.
+  - Measured on the development PC (`docs/research/companion-gpui-trial.md`, "Phase 2"): a usable window in under 1 second, visible again from the tray within 12 milliseconds, under 1% of one processor core when idle and under 5% while Home moves, and about 70 MB of memory.
+
+### Fixed
+- Signing in to Claude, ChatGPT or Grok, and downloading their tools, no longer stops after 30 seconds. You now have 5 minutes to finish signing in in the browser, and a download has 15. A sign-in that does take too long says so, instead of showing the first line the tool printed.
+- Cancelling a sign-in to Claude, ChatGPT or Grok, or letting it time out, now also stops the tool behind the `.cmd` file of an npm install. Before, that tool could keep the sign-in open, and the daemon waited for it. The browser it opened for the sign-in page stays open with your tabs. A sign-in that worked is no longer reported as failed when the tool leaves a helper program running.
+- Starting the daemon a second time for the same data folder no longer marks replies that are still being written as incomplete. The second daemon now notices the first one before it opens the database, and exits with "another daemon is running for this data folder". A daemon that stops also no longer deletes the sign-on token of a daemon that has taken its place.
+
 ## 0.4.4-dev - 2026-10-19
 
 ### Added

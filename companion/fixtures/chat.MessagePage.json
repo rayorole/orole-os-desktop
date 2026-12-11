@@ -1,0 +1,131 @@
+{
+  "full": {
+    "messages": [
+      {
+        "id": "msg-1",
+        "botId": "bot-1",
+        "seq": 7,
+        "role": "assistant",
+        "author": "bot:bot-2",
+        "parts": [
+          {
+            "type": "attachment",
+            "name": "notes.pdf",
+            "attachmentId": "att-1",
+            "mime": "application/pdf",
+            "size": 2048
+          },
+          {
+            "type": "call",
+            "id": "phone-1",
+            "name": "outbound",
+            "status": "completed",
+            "summary": "$0.13",
+            "durationMs": 65000,
+            "title": "The build failed"
+          },
+          {
+            "type": "citation",
+            "url": "https://example.com/a",
+            "title": "Example",
+            "snippet": "An example page."
+          },
+          {
+            "type": "computer",
+            "text": "Waiting for you",
+            "id": "computer",
+            "name": "ask_user_to_take_over",
+            "status": "waiting",
+            "summary": "Opened the browser",
+            "botId": "bot-1",
+            "title": "Using the computer"
+          },
+          {
+            "type": "delegation",
+            "text": "Check the numbers.",
+            "id": "delegation-1",
+            "name": "Grace",
+            "status": "done",
+            "summary": "Handed off",
+            "botId": "bot-2"
+          },
+          {
+            "type": "text",
+            "text": "Introduce yourself.",
+            "hidden": true
+          },
+          {
+            "type": "memory",
+            "text": "Memory updated"
+          },
+          {
+            "type": "notice",
+            "text": "Summarised 40 earlier messages."
+          },
+          {
+            "type": "question",
+            "text": "Which day suits you?",
+            "choices": [
+              {
+                "label": "Monday",
+                "description": "In the morning"
+              },
+              {
+                "label": "Tuesday"
+              }
+            ]
+          },
+          {
+            "type": "reasoning",
+            "text": "The user wants a plan."
+          },
+          {
+            "type": "report",
+            "text": "# Heat pumps\n\nThey move heat.",
+            "title": "Heat pumps"
+          },
+          {
+            "type": "task",
+            "id": "task-1",
+            "name": "claude",
+            "title": "Fix the login"
+          },
+          {
+            "type": "text",
+            "text": "Hé **Ada** 👋"
+          },
+          {
+            "type": "tool",
+            "id": "call-1",
+            "name": "web_search",
+            "status": "done",
+            "summary": "5 results",
+            "durationMs": 1200
+          },
+          {
+            "type": "ui",
+            "id": "show_todo_list",
+            "name": "todo",
+            "spec": "{\"items\":[{\"id\":\"a\",\"text\":\"Pack\",\"status\":\"active\"}]}"
+          }
+        ],
+        "status": "error",
+        "usage": {
+          "inputTokens": 1200,
+          "outputTokens": 340,
+          "costUsd": 0.0125
+        },
+        "error": "The provider stopped answering.",
+        "model": "openrouter/anthropic/claude-opus",
+        "createdAt": 1767225600123,
+        "finishedAt": 1767225604123,
+        "callId": "phone-1"
+      }
+    ],
+    "hasMore": true
+  },
+  "zero": {
+    "messages": null,
+    "hasMore": false
+  }
+}

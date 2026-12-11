@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/rayorole/orole-os-desktop/internal/cliruntime"
 	"github.com/rayorole/orole-os-desktop/internal/llm"
@@ -33,6 +34,10 @@ func (d *Daemon) registerCLIRuntimes() {
 		m.All(context.Background())
 		changed("")
 	}()
+
+	// A download, and a person who signs in. Both stay below the 16 minutes that clients wait.
+	d.IPC.SetTimeout("cli.providers.install", 15*time.Minute)
+	d.IPC.SetTimeout("cli.providers.login", cliruntime.LoginTimeout+time.Minute)
 
 	handle(d, "cli.providers.list", func(ctx context.Context, _ none) ([]cliruntime.Status, error) {
 		return m.All(ctx), nil

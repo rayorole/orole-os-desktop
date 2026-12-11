@@ -47,3 +47,23 @@ so a bare `go tool mygo dev` there attaches to the real daemon. Never delete `%L
   Do not merge PRs without explicit owner authorisation.
 - Copied upstream code: record in `docs/research/upstream-attribution.md` (path, commit, modification) and keep notices.
 - Docs/changelog updated in the same PR as behaviour changes.
+
+## Companion (`companion/`)
+Native Rust app on GPUI that will replace the React/MyGo window (decision 0008); it talks to the same Go daemon over
+the same pipe. Workspace crates in `companion/crates`: `companion-protocol` (messages, checked against Go-written
+`companion/fixtures`), `companion-client` (pipe, reconnect, starting the daemon), `companion-state` (plain state),
+`companion-theme` (CSS tokens) and `companion-app` (views, motion, Windows). Only `companion-app` knows GPUI.
+```
+cd companion
+cargo fmt --check && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace
+.\dev.ps1 [-DataDir <name>] [-Release]      # builds the daemon, starts the app on profiles\companion-dev
+go test ./internal/daemon -run TestProtocolFixtures -update   # rewrite fixtures after a protocol change (repo root)
+```
+- Rust toolchain from `companion/rust-toolchain.toml`; `gpui-kit` is pinned exactly; keep `Cargo.lock` committed.
+- No window, console, tray icon or notification may appear on the owner's desktop from a test or check. Run anything
+  that opens a window (the app, screenshots, measurements) on a separate desktop made with `CreateDesktopW`, with
+  `OROLE_HOME` in a new temporary folder and a daemon you started and stop by id. Opening Explorer, a browser or a
+  folder goes through a seam that tests replace. Never send input with `SendInput`, `SetCursorPos` or
+  `SetForegroundWindow`; post messages to your own window.
+- `companion/target/preview` is the owner's preview build, made by hand and not by CI (CI runs fmt, clippy and tests
+  only). Never write into it or stop the daemon running from it.

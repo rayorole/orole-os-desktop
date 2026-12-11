@@ -1,0 +1,222 @@
+{
+  "automation": {
+    "botId": "bot-1",
+    "name": "Morning news",
+    "proposalId": "proposal-1"
+  },
+  "chart": {
+    "label": "Visitors",
+    "value": "1,204",
+    "delta": "+12%",
+    "trend": "up",
+    "upIsGood": true,
+    "points": [
+      1,
+      2.5,
+      4
+    ],
+    "variant": "line"
+  },
+  "comparison": {
+    "traitLabels": [
+      "Price",
+      "Range"
+    ],
+    "options": [
+      {
+        "id": "a",
+        "name": "Bike",
+        "headline": "Cheap",
+        "traits": [
+          "€ 500",
+          null
+        ]
+      },
+      {
+        "id": "b",
+        "name": "Car",
+        "headline": "Far",
+        "traits": [
+          "€ 20,000",
+          "600 km"
+        ]
+      }
+    ],
+    "recommendedId": "a",
+    "reason": "It is a short trip."
+  },
+  "diagram": {
+    "title": "Parts",
+    "nodes": [
+      {
+        "id": "a",
+        "label": "App",
+        "x": 10,
+        "y": 10,
+        "width": 130,
+        "height": 50,
+        "shape": "round"
+      },
+      {
+        "id": "b",
+        "label": "Service",
+        "x": 300,
+        "y": 10,
+        "width": 120,
+        "height": 44
+      }
+    ],
+    "links": [
+      {
+        "from": "a",
+        "to": "b",
+        "label": "pipe"
+      }
+    ]
+  },
+  "document": {
+    "title": "Plan",
+    "content": "# Plan\n\n- One",
+    "version": 2
+  },
+  "flow": {
+    "nodes": [
+      {
+        "id": "a",
+        "label": "Build",
+        "column": 0,
+        "row": 0,
+        "state": "done"
+      },
+      {
+        "id": "b",
+        "label": "Test",
+        "column": 1,
+        "row": 1,
+        "state": "active"
+      }
+    ],
+    "edges": [
+      {
+        "from": "a",
+        "to": "b"
+      }
+    ]
+  },
+  "job": {
+    "title": "Import",
+    "stages": [
+      {
+        "name": "Read",
+        "weight": 1,
+        "description": "Reads the file"
+      },
+      {
+        "name": "Write",
+        "weight": 2
+      }
+    ],
+    "stageIndex": 1,
+    "stageProgress": 0.5,
+    "eta": "2 min",
+    "elapsedMs": 4000,
+    "outcome": {
+      "status": "partial",
+      "summary": "3 rows skipped"
+    }
+  },
+  "math": {
+    "label": "Area",
+    "steps": [
+      {
+        "expression": "3 × 4 = 12",
+        "note": "width times height"
+      }
+    ]
+  },
+  "skill": {
+    "proposalId": "proposal-1",
+    "botId": "bot-1",
+    "name": "weekly-report",
+    "description": "Writes the weekly report.",
+    "body": "List what changed.",
+    "updates": true
+  },
+  "spec": {
+    "title": "Laptop",
+    "subtitle": "14 inch",
+    "rows": [
+      {
+        "label": "Memory",
+        "value": "32 GB",
+        "emphasis": true
+      }
+    ]
+  },
+  "table": {
+    "caption": "Trips",
+    "columns": [
+      {
+        "key": "city",
+        "label": "City",
+        "priority": "primary"
+      },
+      {
+        "key": "cost",
+        "label": "Cost",
+        "format": {
+          "kind": "currency",
+          "decimals": 2,
+          "compact": true,
+          "unit": "pp",
+          "currency": "EUR",
+          "basis": "unit",
+          "style": "date",
+          "max": 3,
+          "trueLabel": "Yes",
+          "falseLabel": "No"
+        },
+        "priority": "secondary"
+      }
+    ],
+    "rows": [
+      {
+        "city": "Gent",
+        "cost": 12.5
+      },
+      {
+        "city": [
+          "Brugge",
+          "Ieper"
+        ],
+        "cost": null
+      }
+    ]
+  },
+  "timeline": {
+    "title": "Launch",
+    "events": [
+      {
+        "id": "e1",
+        "when": "past",
+        "time": "Mar 4",
+        "title": "Design done",
+        "detail": "Specs locked"
+      }
+    ]
+  },
+  "todo": {
+    "title": "Trip",
+    "description": "Before Friday",
+    "maxVisible": 1,
+    "items": [
+      {
+        "id": "a",
+        "text": "Book",
+        "description": "A hotel",
+        "status": "failed",
+        "reason": "Full"
+      }
+    ]
+  }
+}

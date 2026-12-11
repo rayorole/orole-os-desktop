@@ -1,0 +1,16 @@
+{
+  "full": {
+    "id": "web_search",
+    "name": "Web search",
+    "description": "Searches the web.",
+    "available": true,
+    "reason": "This model cannot run hosted web search.",
+    "egress": "Search queries are sent to OpenRouter."
+  },
+  "zero": {
+    "id": "",
+    "name": "",
+    "description": "",
+    "available": false
+  }
+}

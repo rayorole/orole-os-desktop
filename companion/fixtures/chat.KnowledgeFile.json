@@ -1,0 +1,21 @@
+{
+  "full": {
+    "id": "att-1",
+    "name": "notes.pdf",
+    "mime": "application/pdf",
+    "size": 2048,
+    "botId": "bot-1",
+    "status": "error",
+    "error": "The file has no text.",
+    "chunks": 12
+  },
+  "zero": {
+    "id": "",
+    "name": "",
+    "mime": "",
+    "size": 0,
+    "botId": "",
+    "status": "",
+    "chunks": 0
+  }
+}

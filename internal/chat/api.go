@@ -9,9 +9,13 @@
 //	chat.bots.get         BotRef                   -> Bot
 //	chat.bots.save        BotInput                 -> Bot
 //	chat.bots.archive     BotRef                   -> struct{}
+//	chat.bots.archived    struct{}                 -> []Bot     (newest archived first)
+//	chat.bots.restore     BotRef                   -> Bot       (brings an archived bot back)
 //	chat.bots.export      BotRef                   -> BotExport
 //	chat.bots.import      BotExport                -> Bot
 //	chat.messages.list    MessagesRequest          -> MessagePage
+//	chat.messages.search  MessageSearchRequest     -> []MessageHit
+//	chat.messages.around  MessagesAroundRequest    -> MessageWindow (the page with one message in the middle)
 //	chat.send             SendRequest              -> Message   (the stored user message; reply streams via events)
 //	chat.cancel           BotRef                   -> struct{}
 //	chat.bots.pin         PinRequest               -> struct{}  (pin a bot to the top of the list)
@@ -33,7 +37,7 @@
 //	chat.message  Message        upsert of a message snapshot (coalesced to <= 1 event per 50ms; the final one is always a full snapshot)
 //	chat.message.delta MessageDelta  streamed text appended to one part of a running message (replaces the snapshots between checkpoints; see MessageDelta)
 //	chat.run      RunState       a bot started/finished a run
-//	chat.bot      BotChange      bot saved/archived/cleared
+//	chat.bot      BotChange      bot saved/archived/restored/cleared
 //	chat.memory   MemoryChange   memory content changed (see memory_api.go)
 //	chat.call.message Message    upsert of a message of a call's thread (Message.CallID set); never sent as chat.message
 //	chat.call.delta   MessageDelta streamed text of a call thread message; never sent as chat.message.delta
@@ -160,7 +164,9 @@ type Bot struct {
 	CreatedAt    int64     `json:"createdAt"` // Unix milliseconds
 	UpdatedAt    int64     `json:"updatedAt"`
 	// Derived, not stored:
-	Running     bool            `json:"running"`
+	Running bool `json:"running"` // also true while a paused queue holds waiting messages
+	// Paused is true while the bot's queue is on hold (see RunState.Paused).
+	Paused      bool            `json:"paused,omitempty"`
 	LastMessage *MessagePreview `json:"lastMessage,omitempty"`
 }
 
@@ -207,7 +213,7 @@ type BotExport struct {
 // BotChange is the chat.bot event payload.
 type BotChange struct {
 	ID     string `json:"id"`
-	Action string `json:"action"` // "saved" | "archived" | "cleared"
+	Action string `json:"action"` // "saved" | "archived" | "restored" | "cleared"
 }
 
 // MessageDelta is the chat.message.delta payload: text appended to a streaming message since the
@@ -392,6 +398,40 @@ type MessagesRequest struct {
 type MessagePage struct {
 	Messages []Message `json:"messages"`
 	HasMore  bool      `json:"hasMore"` // older messages exist
+}
+
+// MessageSearchRequest searches the conversations of active bots. Query is plain text: a message matches when it has
+// every word of it or another form of the word; the last word may be unfinished.
+type MessageSearchRequest struct {
+	Query string `json:"query"`
+	BotID string `json:"botId,omitempty"` // empty = every active bot
+	Limit int    `json:"limit"`           // default 20, max 50
+}
+
+// MessageHit is a message that matches a search: those with the last word as typed first, then the best match, then the
+// newest.
+type MessageHit struct {
+	BotID     string `json:"botId"`
+	MessageID string `json:"messageId"`
+	Seq       int64  `json:"seq"`
+	Role      string `json:"role"`
+	Author    string `json:"author"`
+	At        int64  `json:"at"`      // Unix milliseconds
+	Snippet   string `json:"snippet"` // plain text around the match: <= 160 chars, single line
+}
+
+// MessagesAroundRequest asks for the part of a conversation around one message.
+type MessagesAroundRequest struct {
+	BotID     string `json:"botId"`
+	MessageID string `json:"messageId"`
+	Limit     int    `json:"limit"` // default 50, max 200
+}
+
+// MessageWindow returns messages in ascending seq order.
+type MessageWindow struct {
+	Messages []Message `json:"messages"`
+	HasMore  bool      `json:"hasMore"`  // older messages exist
+	HasNewer bool      `json:"hasNewer"` // newer messages exist
 }
 
 // Send modes.

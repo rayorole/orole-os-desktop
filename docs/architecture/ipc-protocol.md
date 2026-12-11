@@ -32,7 +32,8 @@ Byte payloads (terminal input/output) are base64 strings via Go's `[]byte` JSON 
 1. The first frame on a connection **must** be `hello` with `HelloParams{minVersion, version, token, client}`.
    Unauthenticated peers get a 5 s window; any other method, malformed frame or bad token closes the connection.
 2. The token is 32 random bytes (hex), generated per daemon run, compared in constant time, written to
-   `<data dir>/ipc.token` (mode 0600) only after the daemon owns the endpoint, and deleted on shutdown.
+   `<data dir>/ipc.token` (mode 0600) only after the daemon owns the endpoint, and deleted on shutdown if it
+   is still this daemon's.
    `control.NewClient` re-reads it on every dial so clients survive daemon restarts.
 3. Reply: `HelloResult{version, daemonVersion, pid}`. If `minVersion > ProtocolVersion` the server answers
    `version_mismatch`.
@@ -47,7 +48,8 @@ Byte payloads (terminal input/output) are base64 strings via Go's `[]byte` JSON 
 | `ping` | none | `{t: unix ms}` |
 
 Every other method is registered by the daemon. Each call runs in its own goroutine under a 30 s default
-deadline (`Server.CallTimeout`); a panic in a handler returns `internal` and is logged.
+deadline (`Server.CallTimeout`). `Server.SetTimeout` gives a method its own: `cli.providers.login` has 6 minutes and
+`cli.providers.install` 15, below the 16 minutes that the clients wait. A panic in a handler returns `internal` and is logged.
 
 ## Error codes
 
@@ -89,7 +91,7 @@ Additive changes (new methods, new optional fields) keep version 1. An incompati
 ## Chat and LLM methods
 
 Typed contracts live in `internal/chat/api.go`, `internal/chat/memory_api.go` and `internal/llm/service.go`:
-`chat.bots.list|get|save|archive|export|import`, `chat.messages.list`, `chat.send|cancel|regenerate|clear`, `chat.draft.send`,
+`chat.bots.list|get|save|archive|archived|restore|export|import`, `chat.messages.list|search|around`, `chat.send|cancel|regenerate|clear`, `chat.draft.send`,
 `chat.attachments.begin|chunk|commit|discard|read`, `chat.tools.list`, `chat.memory.*`, `chat.knowledge.*`, `chat.skills.pending.*`,
 `llm.providers.list|connect|disconnect|test`, `llm.models`, `llm.defaults.get|set`, `llm.openrouter.auth.start|finish`,
 `llm.manifests.list|save|trust|remove`. Events: `chat.message`, `chat.message.delta`, `chat.run`, `chat.bot`, `chat.memory`, `llm.changed`.

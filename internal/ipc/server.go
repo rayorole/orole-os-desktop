@@ -14,6 +14,9 @@ import (
 	"time"
 )
 
+// ErrInUse is returned by Listen when the endpoint already has a listener.
+var ErrInUse = errors.New("endpoint is in use")
+
 // Handler serves one method.
 type Handler func(ctx context.Context, params json.RawMessage) (any, error)
 
@@ -27,19 +30,27 @@ type Server struct {
 	OutQueue      int // per-connection outbound queue bound
 	mu            sync.RWMutex
 	methods       map[string]Handler
+	timeouts      map[string]time.Duration // of the methods that have their own
 	conns         map[*conn]struct{}
 }
 
 // NewServer returns a Server with sane defaults.
 func NewServer(token, daemonVersion string, pid int, log *slog.Logger) *Server {
 	return &Server{Token: token, DaemonVersion: daemonVersion, PID: pid, CallTimeout: 30 * time.Second,
-		Log: log, OutQueue: 256, methods: map[string]Handler{}, conns: map[*conn]struct{}{}}
+		Log: log, OutQueue: 256, methods: map[string]Handler{}, timeouts: map[string]time.Duration{}, conns: map[*conn]struct{}{}}
 }
 
 // Handle registers a method.
 func (s *Server) Handle(method string, h Handler) {
 	s.mu.Lock()
 	s.methods[method] = h
+	s.mu.Unlock()
+}
+
+// SetTimeout gives a method its own deadline instead of CallTimeout, for one that waits for a person or a download.
+func (s *Server) SetTimeout(method string, d time.Duration) {
+	s.mu.Lock()
+	s.timeouts[method] = d
 	s.mu.Unlock()
 }
 
@@ -312,12 +323,16 @@ func (c *conn) dispatch(m Message) {
 	}
 	c.s.mu.RLock()
 	h := c.s.methods[m.Method]
+	timeout, own := c.s.timeouts[m.Method]
 	c.s.mu.RUnlock()
 	if h == nil {
 		c.reply(m.ID, nil, &Error{CodeNotFound, "unknown method " + m.Method})
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), c.s.CallTimeout)
+	if !own {
+		timeout = c.s.CallTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	c.mu.Lock()
 	c.inflight[m.ID] = cancel
 	c.mu.Unlock()

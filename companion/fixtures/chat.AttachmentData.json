@@ -1,0 +1,16 @@
+{
+  "full": {
+    "id": "att-1",
+    "name": "notes.pdf",
+    "mime": "application/pdf",
+    "size": 2048,
+    "dataBase64": "aGVsbG8="
+  },
+  "zero": {
+    "id": "",
+    "name": "",
+    "mime": "",
+    "size": 0,
+    "dataBase64": ""
+  }
+}

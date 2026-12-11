@@ -1,0 +1,366 @@
+{
+  "activity": {
+    "id": 1,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "activity",
+    "text": "Thinking: the cookie path",
+    "data": null
+  },
+  "answer": {
+    "id": 2,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "answer",
+    "text": "",
+    "data": {
+      "answers": [
+        {
+          "questionId": "q1",
+          "values": [
+            "sqlite"
+          ]
+        }
+      ],
+      "cancelled": false,
+      "id": "question-1"
+    }
+  },
+  "decision": {
+    "id": 3,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "decision",
+    "text": "Allowed Bash",
+    "data": {
+      "allow": true,
+      "id": "perm-1",
+      "reason": "Fine",
+      "tool": "Bash"
+    }
+  },
+  "error": {
+    "id": 4,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "error",
+    "text": "The model is overloaded.",
+    "data": null
+  },
+  "exit": {
+    "id": 5,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "exit",
+    "text": "",
+    "data": {
+      "code": 1,
+      "stderr": "killed",
+      "stopped": false
+    }
+  },
+  "file": {
+    "id": 6,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "file",
+    "text": "",
+    "data": {
+      "id": "item-1",
+      "path": "src/login.ts",
+      "name": "login.ts",
+      "mime": "text/plain",
+      "status": "modified",
+      "summary": "Edited"
+    }
+  },
+  "guardrail": {
+    "id": 7,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "guardrail",
+    "text": "",
+    "data": {
+      "id": "item-1",
+      "kind": "refusal",
+      "message": "The model declined.",
+      "source": "claude"
+    }
+  },
+  "image": {
+    "id": 8,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "image",
+    "text": "A red fox",
+    "data": {
+      "id": "image-1",
+      "path": "C:\\Projects\\fox.png",
+      "mime": "image/png",
+      "prompt": "A red fox"
+    }
+  },
+  "image_status": {
+    "id": 9,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "image_status",
+    "text": "",
+    "data": {
+      "id": "image-1",
+      "status": "failed",
+      "prompt": "A red fox",
+      "error": "No credits left."
+    }
+  },
+  "init": {
+    "id": 10,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "init",
+    "text": "",
+    "data": {
+      "agentSessionId": "cli-session-1",
+      "model": "opus"
+    }
+  },
+  "message": {
+    "id": 11,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "message",
+    "text": "The test passes now.",
+    "data": {
+      "id": "item-1",
+      "phase": "final_answer"
+    }
+  },
+  "needs_input": {
+    "id": 12,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "needs_input",
+    "text": "Claude is waiting for your input",
+    "data": null
+  },
+  "perm_cancel": {
+    "id": 13,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "perm_cancel",
+    "text": "",
+    "data": {
+      "id": "perm-1"
+    }
+  },
+  "permission": {
+    "id": 14,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "permission",
+    "text": "Bash",
+    "data": {
+      "id": "perm-1",
+      "tool": "Bash",
+      "summary": "bun test",
+      "input": {
+        "command": "bun test"
+      },
+      "inputJSON": "{\"command\":\"bun test\"}",
+      "at": "2026-01-01T00:00:00.123Z"
+    }
+  },
+  "prompt": {
+    "id": 15,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "prompt",
+    "text": "The login fails on Windows.",
+    "data": null
+  },
+  "question": {
+    "id": 16,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "question",
+    "text": "",
+    "data": {
+      "id": "question-1",
+      "questions": [
+        {
+          "id": "q1",
+          "header": "Database",
+          "prompt": "Which database?",
+          "options": [
+            {
+              "id": "sqlite",
+              "label": "SQLite",
+              "description": "One file"
+            }
+          ],
+          "multiple": true,
+          "allowText": true,
+          "secret": true
+        }
+      ],
+      "at": "2026-01-01T00:00:00.123Z",
+      "expiresAt": "2026-01-01T00:05:00.123Z"
+    }
+  },
+  "question_cancel": {
+    "id": 17,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "question_cancel",
+    "text": "",
+    "data": {
+      "id": "question-1"
+    }
+  },
+  "reasoning": {
+    "id": 18,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "reasoning",
+    "text": "The cookie path is wrong.",
+    "data": {
+      "id": "item-1"
+    }
+  },
+  "sources": {
+    "id": 19,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "sources",
+    "text": "",
+    "data": {
+      "id": "item-1",
+      "items": [
+        {
+          "id": "s1",
+          "title": "Docs",
+          "url": "https://example.com/docs",
+          "snippet": "Cookies"
+        }
+      ]
+    }
+  },
+  "subagent": {
+    "id": 20,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "subagent",
+    "text": "",
+    "data": {
+      "id": "agent-1",
+      "name": "explorer",
+      "status": "running",
+      "task": "Find the cookie code",
+      "message": "Reading",
+      "toolCallId": "call-1"
+    }
+  },
+  "system": {
+    "id": 21,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "system",
+    "text": "Resumed after a restart.",
+    "data": null
+  },
+  "tool": {
+    "id": 22,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "tool",
+    "text": "search cookies",
+    "data": {
+      "id": "call-1",
+      "name": "search",
+      "server": "docs",
+      "status": "running",
+      "input": {
+        "query": "cookies"
+      }
+    }
+  },
+  "tool_result": {
+    "id": 23,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "tool_result",
+    "text": "2 pages",
+    "data": {
+      "id": "call-1",
+      "name": "search",
+      "server": "docs",
+      "status": "ok",
+      "output": "2 pages"
+    }
+  },
+  "transcript": {
+    "id": 24,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "transcript",
+    "text": "C:\\Projects\\transcript.jsonl",
+    "data": null
+  },
+  "turn_done": {
+    "id": 25,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "turn_done",
+    "text": "Done.",
+    "data": {
+      "ok": true,
+      "result": "Done.",
+      "subtype": "success"
+    }
+  },
+  "usage": {
+    "id": 26,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "usage",
+    "text": "",
+    "data": {
+      "source": "claude",
+      "inputTokens": 900,
+      "outputTokens": 300,
+      "cachedTokens": 15000,
+      "contextTokens": 16200,
+      "contextWindow": 200000,
+      "at": "2026-01-01T00:00:00.123Z",
+      "breakdown": {
+        "model": "opus",
+        "usedTokens": 16200,
+        "windowTokens": 200000,
+        "autoCompactTokens": 160000,
+        "categories": [
+          {
+            "name": "Memory files",
+            "tokens": 1200,
+            "kind": "used",
+            "items": [
+              {
+                "name": "AGENTS.md",
+                "detail": "Project",
+                "tokens": 1200
+              }
+            ]
+          }
+        ],
+        "at": "2026-01-01T00:00:00.123Z"
+      }
+    }
+  },
+  "working": {
+    "id": 27,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "working",
+    "text": "Working",
+    "data": null
+  }
+}

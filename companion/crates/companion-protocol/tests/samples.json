@@ -1,0 +1,403 @@
+{
+  "agents.Artifact": {
+    "full": {
+      "mime": "Mime text",
+      "data": "aGVsbG8="
+    },
+    "zero": {
+      "mime": "",
+      "data": null
+    }
+  },
+  "agents.Attachment": {
+    "full": {
+      "id": "ID text",
+      "name": "Name text",
+      "size": 4,
+      "mime": "Mime text"
+    },
+    "zero": {
+      "id": "",
+      "name": "",
+      "size": 0,
+      "mime": ""
+    }
+  },
+  "agents.Detection": {
+    "full": {
+      "kind": "Kind text",
+      "name": "Name text",
+      "installed": true,
+      "path": "Path text",
+      "version": "Version text",
+      "error": "Error text",
+      "modes": [
+        "Modes text"
+      ],
+      "resume": true,
+      "permissions": true,
+      "statusFeed": "StatusFeed text",
+      "permissionModes": [
+        {
+          "mode": "Mode text",
+          "available": true,
+          "approximated": true,
+          "detail": "Detail text"
+        }
+      ]
+    },
+    "zero": {
+      "kind": "",
+      "name": "",
+      "installed": false,
+      "path": "",
+      "version": "",
+      "error": "",
+      "modes": null,
+      "resume": false,
+      "permissions": false,
+      "statusFeed": "",
+      "permissionModes": null
+    }
+  },
+  "agents.PublishSpec": {
+    "full": {
+      "message": "Message text",
+      "push": true,
+      "pr": true,
+      "title": "Title text",
+      "body": "Body text",
+      "base": "Base text",
+      "draft": true,
+      "confirmed": true
+    },
+    "zero": {
+      "message": "",
+      "push": false,
+      "pr": false,
+      "title": "",
+      "body": "",
+      "base": "",
+      "draft": false,
+      "confirmed": false
+    }
+  },
+  "agents.ReviewDiff": {
+    "full": {
+      "sessionId": "SessionID text",
+      "baseRef": "BaseRef text",
+      "dir": "Dir text",
+      "files": 5,
+      "additions": 6,
+      "deletions": 7,
+      "truncated": true,
+      "diff": {
+        "files": [
+          {
+            "path": "Path text",
+            "oldPath": "OldPath text",
+            "status": "Status text",
+            "binary": true,
+            "additions": 16,
+            "deletions": 17,
+            "hunks": [
+              {
+                "header": "Header text",
+                "oldStart": 21,
+                "oldLines": 22,
+                "newStart": 23,
+                "newLines": 24,
+                "lines": [
+                  {
+                    "kind": "Kind text",
+                    "text": "Text text",
+                    "old": 29,
+                    "new": 30
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "additions": 31,
+        "deletions": 32,
+        "truncated": true
+      },
+      "error": "Error text"
+    },
+    "zero": {
+      "sessionId": "",
+      "baseRef": "",
+      "dir": "",
+      "files": 0,
+      "additions": 0,
+      "deletions": 0,
+      "truncated": false,
+      "diff": {
+        "files": null,
+        "additions": 0,
+        "deletions": 0,
+        "truncated": false
+      },
+      "error": ""
+    }
+  },
+  "agents.TaskFilePreview": {
+    "full": {
+      "name": "Name text",
+      "path": "Path text",
+      "mime": "Mime text",
+      "size": 5,
+      "text": "Text text",
+      "data": "aGVsbG8=",
+      "truncated": true
+    },
+    "zero": {
+      "name": "",
+      "path": "",
+      "mime": "",
+      "size": 0,
+      "truncated": false
+    }
+  },
+  "agents.UploadAttachmentSpec": {
+    "full": {
+      "name": "Name text",
+      "dataBase64": "DataBase64 text"
+    },
+    "zero": {
+      "name": "",
+      "dataBase64": ""
+    }
+  },
+  "cliruntime.Status": {
+    "full": {
+      "id": "ID text",
+      "name": "Name text",
+      "installed": true,
+      "path": "Path text",
+      "source": "Source text",
+      "version": "Version text",
+      "latest": "Latest text",
+      "updateAvailable": true,
+      "auth": "Auth text",
+      "account": "Account text",
+      "installable": true,
+      "problem": "Problem text"
+    },
+    "zero": {
+      "id": "",
+      "name": "",
+      "installed": false,
+      "updateAvailable": false,
+      "auth": "",
+      "installable": false
+    }
+  },
+  "daemon.NotificationEvent": {
+    "full": {
+      "kind": "Kind text",
+      "notification": {
+        "id": "ID text",
+        "at": 6,
+        "source": "Source text",
+        "kind": "Kind text",
+        "title": "Title text",
+        "body": "Body text",
+        "level": "Level text",
+        "target": "Target text",
+        "read": true,
+        "needsYou": true
+      },
+      "unread": 15,
+      "needsYou": 16,
+      "sound": true
+    },
+    "zero": {
+      "kind": "",
+      "unread": 0,
+      "needsYou": 0,
+      "sound": false
+    }
+  },
+  "daemon.NotificationList": {
+    "full": {
+      "items": [
+        {
+          "id": "ID text",
+          "at": 5,
+          "source": "Source text",
+          "kind": "Kind text",
+          "title": "Title text",
+          "body": "Body text",
+          "level": "Level text",
+          "target": "Target text",
+          "read": true,
+          "needsYou": true
+        }
+      ],
+      "unread": 14,
+      "needsYou": 15
+    },
+    "zero": {
+      "items": null,
+      "unread": 0,
+      "needsYou": 0
+    }
+  },
+  "llm.AuthFinish": {
+    "full": {
+      "code": "Code text"
+    },
+    "zero": {
+      "code": ""
+    }
+  },
+  "llm.AuthStart": {
+    "full": {
+      "url": "URL text"
+    },
+    "zero": {
+      "url": ""
+    }
+  },
+  "llm.ConnectRequest": {
+    "full": {
+      "id": "ID text",
+      "apiKey": "APIKey text"
+    },
+    "zero": {
+      "id": "",
+      "apiKey": ""
+    }
+  },
+  "notifications.ListOptions": {
+    "full": {
+      "needsYou": true,
+      "limit": 3
+    },
+    "zero": {}
+  },
+  "notifications.NtfyTestResult": {
+    "full": {
+      "ok": true,
+      "error": "Error text"
+    },
+    "zero": {
+      "ok": false
+    }
+  },
+  "notifications.NtfyUpdate": {
+    "full": {
+      "enabled": true,
+      "server": "Server text",
+      "token": "Token text",
+      "regenerateTopic": true
+    },
+    "zero": {
+      "enabled": false,
+      "server": "",
+      "token": null,
+      "regenerateTopic": false
+    }
+  },
+  "notifications.NtfyView": {
+    "full": {
+      "enabled": true,
+      "server": "Server text",
+      "topic": "Topic text",
+      "tokenSet": true
+    },
+    "zero": {
+      "enabled": false,
+      "server": "",
+      "topic": "",
+      "tokenSet": false
+    }
+  },
+  "notifications.Prefs": {
+    "full": {
+      "kinds": {
+        "Kinds text": {
+          "inApp": true,
+          "sound": true,
+          "push": true
+        }
+      }
+    },
+    "zero": {
+      "kinds": null
+    }
+  },
+  "notifications.Result": {
+    "full": {
+      "notification": {
+        "id": "ID text",
+        "at": 4,
+        "source": "Source text",
+        "kind": "Kind text",
+        "title": "Title text",
+        "body": "Body text",
+        "level": "Level text",
+        "target": "Target text",
+        "read": true,
+        "needsYou": true
+      },
+      "stored": true,
+      "sound": true,
+      "push": true
+    },
+    "zero": {
+      "notification": {
+        "id": "",
+        "at": 0,
+        "source": "",
+        "kind": "",
+        "title": "",
+        "body": "",
+        "level": "",
+        "target": "",
+        "read": false,
+        "needsYou": false
+      },
+      "stored": false,
+      "sound": false,
+      "push": false
+    }
+  },
+  "policy.Rule": {
+    "full": {
+      "id": 2,
+      "actor": "Actor text",
+      "action": "Action text",
+      "resource": "Resource text",
+      "maxEffect": "MaxEffect text",
+      "decision": "Decision text",
+      "note": "Note text",
+      "createdAt": 9
+    },
+    "zero": {
+      "id": 0,
+      "actor": "",
+      "action": "",
+      "resource": "",
+      "maxEffect": "",
+      "decision": "",
+      "note": "",
+      "createdAt": 0
+    }
+  },
+  "sandbox.Status": {
+    "full": {
+      "botId": "BotID text",
+      "state": "State text",
+      "takenOver": true,
+      "error": "Error text"
+    },
+    "zero": {
+      "botId": "",
+      "state": "",
+      "takenOver": false
+    }
+  }
+}

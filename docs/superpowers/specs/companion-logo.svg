@@ -1,0 +1,10 @@
+<svg viewBox="0 0 1024 1024" width="1024" height="1024" xmlns="http://www.w3.org/2000/svg">
+  <rect id="background" width="1024" height="1024" fill="#FFFFFF" />
+  <g id="character">
+    <path id="body" fill="#1F3FE0" d="M464 227H560C718 227 790 295 790 453V564C790 721 721 790 560 790H464C305 790 234 721 234 564V453C234 295 305 227 464 227Z" />
+    <g id="eyes" fill="#FFFFFF">
+      <ellipse id="left-eye" cx="455.5" cy="474.5" rx="46" ry="72" transform="rotate(-5 455.5 474.5)" />
+      <ellipse id="right-eye" cx="642.5" cy="436.5" rx="46" ry="72" transform="rotate(-5 642.5 436.5)" />
+    </g>
+  </g>
+</svg>

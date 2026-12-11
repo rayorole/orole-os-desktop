@@ -52,6 +52,29 @@ func TestAuthRequiredAndEcho(t *testing.T) {
 	}
 }
 
+func TestEndpointHasOneListener(t *testing.T) {
+	_, ep := setup(t)
+	if _, err := ipc.Listen(ep); !errors.Is(err, ipc.ErrInUse) {
+		t.Fatalf("second listener: want ErrInUse, got %v", err)
+	}
+	c := ipc.NewClient(ipc.Dial(ep), "secret", "t")
+	if err := c.Connect(context.Background()); err != nil {
+		t.Fatalf("the refused listener broke the first one: %v", err)
+	}
+	c.Close()
+}
+
+func TestEndpointIsFreeAfterClose(t *testing.T) {
+	ep := ipc.Endpoint(t.TempDir())
+	for range 2 {
+		ln, err := ipc.Listen(ep)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ln.Close()
+	}
+}
+
 func TestCancelPropagates(t *testing.T) {
 	_, ep := setup(t)
 	c := ipc.NewClient(ipc.Dial(ep), "secret", "t")
@@ -67,6 +90,28 @@ func TestCancelPropagates(t *testing.T) {
 	}
 	if time.Since(start) > 2*time.Second {
 		t.Fatal("did not cancel promptly")
+	}
+}
+
+func TestAMethodCanHaveMoreTimeThanTheOthers(t *testing.T) {
+	s, ep := setup(t)
+	s.CallTimeout = 50 * time.Millisecond
+	wait := func(ctx context.Context, _ json.RawMessage) (any, error) {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(400 * time.Millisecond):
+			return "done", nil
+		}
+	}
+	s.Handle("usual", wait)
+	s.Handle("patient", wait)
+	s.SetTimeout("patient", time.Minute)
+	c := connect(t, ep)
+	wantCode(t, c.Call(context.Background(), "usual", nil, nil), ipc.CodeTimeout)
+	var got string
+	if err := c.Call(context.Background(), "patient", nil, &got); err != nil || got != "done" {
+		t.Fatalf("got %q, %v", got, err)
 	}
 }
 

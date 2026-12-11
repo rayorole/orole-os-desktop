@@ -1,0 +1,20 @@
+{
+  "full": {
+    "botId": "bot-1",
+    "messageId": "msg-1",
+    "seq": 7,
+    "role": "assistant",
+    "author": "bot:bot-2",
+    "at": 1767225600123,
+    "snippet": "…the plan for Monday…"
+  },
+  "zero": {
+    "botId": "",
+    "messageId": "",
+    "seq": 0,
+    "role": "",
+    "author": "",
+    "at": 0,
+    "snippet": ""
+  }
+}

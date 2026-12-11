@@ -1,0 +1,38 @@
+:root {
+  --background: #fbfcf8;
+  --foreground: #1b2414;
+  --sidebar: #f1f4ea;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --accent: #e6ecda;
+  --muted-foreground: #586349;
+  --border: #dde4cf;
+  --input: #c3cdb0;
+  --primary: #2c4a1e;
+  --primary-foreground: #ffffff;
+  --brand: #3f7d20;
+  --attention: #d98a0b;
+  --success: #17774f;
+  --destructive: #b3261e;
+  --radius: 10px;
+  --font-sans: "Host Grotesk", "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", Consolas, monospace;
+}
+
+.dark {
+  --background: #11160e;
+  --foreground: #ededeb;
+  --sidebar: #161c12;
+  --card: #1a2115;
+  --popover: #1f2719;
+  --accent: #273120;
+  --muted-foreground: #a2ad94;
+  --border: #28321f;
+  --input: #3d4a31;
+  --primary: #dfeccf;
+  --primary-foreground: #11160e;
+  --brand: #8cc765;
+  --attention: #eaa93a;
+  --success: #5cc796;
+  --destructive: #ff8a80;
+}

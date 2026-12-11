@@ -1,0 +1,16 @@
+{
+  "full": {
+    "runId": "run-1",
+    "stepId": "ask",
+    "name": "Release",
+    "message": "Publish the release?",
+    "expiresAt": 1767229200123
+  },
+  "zero": {
+    "runId": "",
+    "stepId": "",
+    "name": "",
+    "message": "",
+    "expiresAt": 0
+  }
+}

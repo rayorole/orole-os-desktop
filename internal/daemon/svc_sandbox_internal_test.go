@@ -7,10 +7,12 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/rayorole/orole-os-desktop/internal/agents"
+	"github.com/rayorole/orole-os-desktop/internal/chat"
 	"github.com/rayorole/orole-os-desktop/internal/events"
 	"github.com/rayorole/orole-os-desktop/internal/ipc"
 	"github.com/rayorole/orole-os-desktop/internal/sandbox"
@@ -65,7 +67,7 @@ func TestArchivingABotWhoseComputerBootsDoesNotWaitForTheBoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.cleanup(nopCloser{}) // what Run does on exit: stops the services, the sandbox and the database
+	defer d.cleanup() // what Run does on exit: stops the services, the sandbox and the database
 	paths := sandbox.Paths{Root: filepath.Join(dir, "sandbox")}
 	b := &bootBlocker{booting: make(chan struct{}), release: make(chan struct{})}
 	defer func() {
@@ -119,10 +121,6 @@ func TestSandboxBackgroundWorkIsRefusedAfterShutdown(t *testing.T) {
 	}
 }
 
-type nopCloser struct{}
-
-func (nopCloser) Close() error { return nil }
-
 // A second delete while one is in progress (archive, then the start sweep, or two archives) is not a failure:
 // the first one finishes the job, so only it is audited.
 func TestASecondDeleteWhileOneRunsIsNotAuditedAsFailed(t *testing.T) {
@@ -133,7 +131,7 @@ func TestASecondDeleteWhileOneRunsIsNotAuditedAsFailed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.cleanup(nopCloser{})
+	defer d.cleanup()
 	paths := sandbox.Paths{Root: filepath.Join(dir, "sandbox")}
 	b := &bootBlocker{booting: make(chan struct{}), release: make(chan struct{})}
 	released := false
@@ -183,5 +181,49 @@ func TestASecondDeleteWhileOneRunsIsNotAuditedAsFailed(t *testing.T) {
 	}
 	if len(outcomes) != 1 || outcomes[0] != "allowed" {
 		t.Fatalf("audit outcomes %q, want one allowed delete", outcomes)
+	}
+}
+
+func TestRestoringABotWaitsForTheDeleteOfItsComputer(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("OROLE_HOME", dir)
+	defer UseMemoryLLMCredentials()()
+	d, err := New(dir, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.cleanup()
+	b := &bootBlocker{booting: make(chan struct{}), release: make(chan struct{})}
+	release := sync.OnceFunc(func() { close(b.release) })
+	defer release()
+	d.Sandbox = sandbox.NewManager(sandbox.Config{Paths: sandbox.Paths{Root: filepath.Join(dir, "sandbox")}, BootTimeout: time.Minute, Now: time.Now,
+		Image: func() (sandbox.ImageSet, error) { return sandbox.ImageSet{Version: "0.1.0"}, nil }}, b, d.sandboxStore)
+
+	ctx := context.Background()
+	bot, err := d.Chat.SaveBot(ctx, chat.BotInput{Name: "Ada"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _, _ = d.Sandbox.Ensure(ctx, bot.ID) }()
+	<-b.booting
+	if err := d.Chat.ArchiveBot(ctx, bot.ID); err != nil {
+		t.Fatal(err)
+	}
+	d.deleteBotComputer(bot.ID) // waits for the boot
+
+	short, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancel()
+	var ie *ipc.Error
+	if err := d.deleteArchivedComputer(short, bot.ID); !errors.As(err, &ie) || ie.Code != "conflict" {
+		t.Fatalf("while the computer is being deleted: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- d.deleteArchivedComputer(ctx, bot.ID) }()
+	release()
+	if err := <-done; err != nil {
+		t.Fatalf("after the delete: %v", err)
+	}
+	if _, found, err := d.sandboxStore.Get(ctx, bot.ID); err != nil || found {
+		t.Fatalf("the computer is still there: %v %v", found, err)
 	}
 }

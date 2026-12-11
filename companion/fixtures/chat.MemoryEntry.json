@@ -1,0 +1,26 @@
+{
+  "full": {
+    "id": "mem-1",
+    "scope": "bot:bot-1",
+    "kind": "fact",
+    "text": "Prefers short answers.",
+    "trust": "user",
+    "author": "user",
+    "sourceMsgId": "msg-1",
+    "pending": true,
+    "createdAt": 1767225600123,
+    "updatedAt": 1767225601123,
+    "invalidatedAt": 1767225602123
+  },
+  "zero": {
+    "id": "",
+    "scope": "",
+    "kind": "",
+    "text": "",
+    "trust": "",
+    "author": "",
+    "pending": false,
+    "createdAt": 0,
+    "updatedAt": 0
+  }
+}

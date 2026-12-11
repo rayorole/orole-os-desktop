@@ -1,0 +1,654 @@
+{
+  "agents.delta": {
+    "id": "task-1",
+    "updatedAt": "2026-01-01T00:00:01.123Z",
+    "activity": "bun test",
+    "tail": "18 passed",
+    "lastMessage": "The test passes now.",
+    "agentSessionId": "cli-session-1",
+    "model": "opus",
+    "transcriptRef": "C:\\Projects\\transcript.jsonl",
+    "files": 3,
+    "additions": 40,
+    "deletions": 0,
+    "toolCalls": 9,
+    "failedTools": 1,
+    "tokens": 1800,
+    "billed": {
+      "input": 900,
+      "output": 300,
+      "cacheRead": 15000,
+      "cacheWrite": 600,
+      "reasoning": 100,
+      "total": 16800,
+      "work": 1800,
+      "costUsd": 0.42,
+      "unpriced": [
+        "claude/opus"
+      ]
+    },
+    "usage": {
+      "source": "claude",
+      "inputTokens": 900,
+      "outputTokens": 300,
+      "cachedTokens": 15000,
+      "contextTokens": 16200,
+      "contextWindow": 200000,
+      "at": "2026-01-01T00:00:00.123Z",
+      "breakdown": {
+        "model": "opus",
+        "usedTokens": 16200,
+        "windowTokens": 200000,
+        "autoCompactTokens": 160000,
+        "categories": [
+          {
+            "name": "Memory files",
+            "tokens": 1200,
+            "kind": "used",
+            "items": [
+              {
+                "name": "AGENTS.md",
+                "detail": "Project",
+                "tokens": 1200
+              }
+            ]
+          }
+        ],
+        "at": "2026-01-01T00:00:00.123Z"
+      }
+    }
+  },
+  "agents.event": {
+    "id": 12,
+    "sessionId": "task-1",
+    "at": "2026-01-01T00:00:00.123Z",
+    "kind": "reasoning",
+    "text": "The cookie path is wrong.",
+    "data": {
+      "id": "item-1"
+    }
+  },
+  "agents.removed": {
+    "id": "task-1"
+  },
+  "agents.updated": {
+    "id": "task-1",
+    "kind": "claude",
+    "machine": "local",
+    "project": "C:\\Projects\\atlas",
+    "projectId": "project-1",
+    "dir": "C:\\Projects\\worktrees\\fix-login",
+    "branch": "orole/fix-login",
+    "baseRef": "0123456789abcdef0123456789abcdef01234567",
+    "worktreeOwned": true,
+    "model": "opus",
+    "reasoning": "high",
+    "title": "Fix the login",
+    "pinned": true,
+    "task": "The login fails on Windows.",
+    "mode": "structured",
+    "command": "claude",
+    "permissionMode": "manual",
+    "pid": 4321,
+    "status": "needs-you",
+    "live": true,
+    "followup": {
+      "attachments": true,
+      "model": true,
+      "reasoning": true,
+      "reason": "Effort can change when the task has ended.",
+      "permissionMode": true,
+      "permissionModeRestarts": true,
+      "permissionModeReason": "Wait until the task is idle."
+    },
+    "activity": "bun test",
+    "tail": "18 passed",
+    "lastMessage": "The test passes now.",
+    "agentSessionId": "cli-session-1",
+    "terminalId": "terminal-1",
+    "transcriptRef": "C:\\Projects\\transcript.jsonl",
+    "parentId": "task-0",
+    "prUrl": "https://github.com/example/atlas/pull/7",
+    "prNumber": 7,
+    "group": "group-1",
+    "chain": [
+      "automation-1"
+    ],
+    "owner": "bot:bot-1",
+    "callId": "phone-1",
+    "review": "sent-back",
+    "reviewNote": "Add a test.",
+    "checkState": "failing",
+    "checkCommand": "bun test",
+    "checkOutput": "1 failed",
+    "files": 3,
+    "additions": 40,
+    "deletions": 12,
+    "turns": 2,
+    "prompts": 3,
+    "toolCalls": 9,
+    "failedTools": 1,
+    "subagents": 2,
+    "tokens": 1800,
+    "billed": {
+      "input": 900,
+      "output": 300,
+      "cacheRead": 15000,
+      "cacheWrite": 600,
+      "reasoning": 100,
+      "total": 16800,
+      "work": 1800,
+      "costUsd": 0.42,
+      "unpriced": [
+        "claude/opus"
+      ]
+    },
+    "pending": [
+      {
+        "id": "perm-1",
+        "tool": "Bash",
+        "summary": "bun test",
+        "input": {
+          "command": "bun test"
+        },
+        "inputJSON": "{\"command\":\"bun test\"}",
+        "at": "2026-01-01T00:00:00.123Z"
+      }
+    ],
+    "usage": {
+      "source": "claude",
+      "inputTokens": 900,
+      "outputTokens": 300,
+      "cachedTokens": 15000,
+      "contextTokens": 16200,
+      "contextWindow": 200000,
+      "at": "2026-01-01T00:00:00.123Z",
+      "breakdown": {
+        "model": "opus",
+        "usedTokens": 16200,
+        "windowTokens": 200000,
+        "autoCompactTokens": 160000,
+        "categories": [
+          {
+            "name": "Memory files",
+            "tokens": 1200,
+            "kind": "used",
+            "items": [
+              {
+                "name": "AGENTS.md",
+                "detail": "Project",
+                "tokens": 1200
+              }
+            ]
+          }
+        ],
+        "at": "2026-01-01T00:00:00.123Z"
+      }
+    },
+    "questions": [
+      {
+        "id": "question-1",
+        "questions": [
+          {
+            "id": "q1",
+            "header": "Database",
+            "prompt": "Which database?",
+            "options": [
+              {
+                "id": "sqlite",
+                "label": "SQLite",
+                "description": "One file"
+              }
+            ],
+            "multiple": true,
+            "allowText": true,
+            "secret": true
+          }
+        ],
+        "at": "2026-01-01T00:00:00.123Z",
+        "expiresAt": "2026-01-01T00:05:00.123Z"
+      }
+    ],
+    "queue": [
+      {
+        "id": "queue-1",
+        "text": "Then update the docs.",
+        "model": "opus",
+        "reasoning": "high",
+        "state": "paused",
+        "error": "The service restarted.",
+        "createdAt": "2026-01-01T00:00:00.123Z"
+      }
+    ],
+    "result": "Done.",
+    "error": "The process ended.",
+    "exitCode": 1,
+    "startedAt": "2026-01-01T00:00:00.123Z",
+    "endedAt": "2026-01-01T01:00:00.123Z",
+    "updatedAt": "2026-01-01T01:00:00.123Z"
+  },
+  "automations.run": {
+    "id": "run-1",
+    "automationId": "automation-1",
+    "name": "Release",
+    "status": "waiting-approval",
+    "triggerType": "watch",
+    "triggerData": {
+      "branch": "main"
+    },
+    "chain": [
+      "automation-1"
+    ],
+    "error": "The step failed.",
+    "createdAt": 1767225600123,
+    "startedAt": 1767225601123,
+    "finishedAt": 1767225602123,
+    "definition": {
+      "schemaVersion": 2,
+      "id": "automation-1",
+      "name": "Release",
+      "description": "Publishes a release",
+      "enabled": true,
+      "trigger": {
+        "type": "watch",
+        "schedule": "@daily",
+        "catchUp": "skip",
+        "event": "task.status",
+        "filter": "true",
+        "watch": {
+          "source": "github",
+          "kind": "push",
+          "repo": "example/atlas",
+          "branch": "main",
+          "server": "mcp-1",
+          "tool": "list_deployments",
+          "args": {
+            "limit": 5
+          },
+          "states": [
+            "ready"
+          ],
+          "intervalSec": 60
+        }
+      },
+      "steps": [
+        {
+          "id": "check",
+          "name": "Check",
+          "type": "condition",
+          "params": {
+            "condition": "true"
+          },
+          "when": "true",
+          "timeoutSec": 300,
+          "retries": 1,
+          "backoffMs": 1000,
+          "onError": "stop",
+          "strategy": "at-most-once",
+          "then": [
+            {
+              "id": "ask",
+              "name": "Ask",
+              "type": "approval",
+              "params": {
+                "message": "Publish the release?"
+              },
+              "when": "true",
+              "timeoutSec": 300,
+              "retries": 1,
+              "backoffMs": 1000,
+              "onError": "stop",
+              "strategy": "at-most-once"
+            }
+          ],
+          "else": [
+            {
+              "id": "ask-else",
+              "name": "Ask",
+              "type": "approval",
+              "params": {
+                "message": "Publish the release?"
+              },
+              "when": "true",
+              "timeoutSec": 300,
+              "retries": 1,
+              "backoffMs": 1000,
+              "onError": "stop",
+              "strategy": "at-most-once"
+            }
+          ]
+        }
+      ],
+      "allowedExecutables": [
+        "git"
+      ],
+      "allowedHosts": [
+        "example.com"
+      ],
+      "allowHttp": true,
+      "concurrency": 1,
+      "timeoutSec": 3600
+    }
+  },
+  "chat.bot": {
+    "id": "bot-1",
+    "action": "restored"
+  },
+  "chat.call.delta": {
+    "botId": "bot-1",
+    "messageId": "msg-2",
+    "part": 12,
+    "type": "text",
+    "from": 13,
+    "text": " and more"
+  },
+  "chat.call.message": {
+    "id": "msg-2",
+    "botId": "bot-1",
+    "seq": 7,
+    "role": "assistant",
+    "author": "bot:bot-2",
+    "parts": [
+      {
+        "type": "attachment",
+        "name": "notes.pdf",
+        "attachmentId": "att-1",
+        "mime": "application/pdf",
+        "size": 2048
+      },
+      {
+        "type": "call",
+        "id": "phone-1",
+        "name": "outbound",
+        "status": "completed",
+        "summary": "$0.13",
+        "durationMs": 65000,
+        "title": "The build failed"
+      },
+      {
+        "type": "citation",
+        "url": "https://example.com/a",
+        "title": "Example",
+        "snippet": "An example page."
+      },
+      {
+        "type": "computer",
+        "text": "Waiting for you",
+        "id": "computer",
+        "name": "ask_user_to_take_over",
+        "status": "waiting",
+        "summary": "Opened the browser",
+        "botId": "bot-1",
+        "title": "Using the computer"
+      },
+      {
+        "type": "delegation",
+        "text": "Check the numbers.",
+        "id": "delegation-1",
+        "name": "Grace",
+        "status": "done",
+        "summary": "Handed off",
+        "botId": "bot-2"
+      },
+      {
+        "type": "text",
+        "text": "Introduce yourself.",
+        "hidden": true
+      },
+      {
+        "type": "memory",
+        "text": "Memory updated"
+      },
+      {
+        "type": "notice",
+        "text": "Summarised 40 earlier messages."
+      },
+      {
+        "type": "question",
+        "text": "Which day suits you?",
+        "choices": [
+          {
+            "label": "Monday",
+            "description": "In the morning"
+          },
+          {
+            "label": "Tuesday"
+          }
+        ]
+      },
+      {
+        "type": "reasoning",
+        "text": "The user wants a plan."
+      },
+      {
+        "type": "report",
+        "text": "# Heat pumps\n\nThey move heat.",
+        "title": "Heat pumps"
+      },
+      {
+        "type": "task",
+        "id": "task-1",
+        "name": "claude",
+        "title": "Fix the login"
+      },
+      {
+        "type": "text",
+        "text": "Hé **Ada** 👋"
+      },
+      {
+        "type": "tool",
+        "id": "call-1",
+        "name": "web_search",
+        "status": "done",
+        "summary": "5 results",
+        "durationMs": 1200
+      },
+      {
+        "type": "ui",
+        "id": "show_todo_list",
+        "name": "todo",
+        "spec": "{\"items\":[{\"id\":\"a\",\"text\":\"Pack\",\"status\":\"active\"}]}"
+      }
+    ],
+    "status": "error",
+    "usage": {
+      "inputTokens": 1200,
+      "outputTokens": 340,
+      "costUsd": 0.0125
+    },
+    "error": "The provider stopped answering.",
+    "model": "openrouter/anthropic/claude-opus",
+    "createdAt": 1767225600123,
+    "finishedAt": 1767225604123,
+    "callId": "phone-1"
+  },
+  "chat.memory": {
+    "scope": "bot:bot-1"
+  },
+  "chat.message": {
+    "id": "msg-1",
+    "botId": "bot-1",
+    "seq": 7,
+    "role": "assistant",
+    "author": "bot:bot-2",
+    "parts": [
+      {
+        "type": "attachment",
+        "name": "notes.pdf",
+        "attachmentId": "att-1",
+        "mime": "application/pdf",
+        "size": 2048
+      },
+      {
+        "type": "call",
+        "id": "phone-1",
+        "name": "outbound",
+        "status": "completed",
+        "summary": "$0.13",
+        "durationMs": 65000,
+        "title": "The build failed"
+      },
+      {
+        "type": "citation",
+        "url": "https://example.com/a",
+        "title": "Example",
+        "snippet": "An example page."
+      },
+      {
+        "type": "computer",
+        "text": "Waiting for you",
+        "id": "computer",
+        "name": "ask_user_to_take_over",
+        "status": "waiting",
+        "summary": "Opened the browser",
+        "botId": "bot-1",
+        "title": "Using the computer"
+      },
+      {
+        "type": "delegation",
+        "text": "Check the numbers.",
+        "id": "delegation-1",
+        "name": "Grace",
+        "status": "done",
+        "summary": "Handed off",
+        "botId": "bot-2"
+      },
+      {
+        "type": "text",
+        "text": "Introduce yourself.",
+        "hidden": true
+      },
+      {
+        "type": "memory",
+        "text": "Memory updated"
+      },
+      {
+        "type": "notice",
+        "text": "Summarised 40 earlier messages."
+      },
+      {
+        "type": "question",
+        "text": "Which day suits you?",
+        "choices": [
+          {
+            "label": "Monday",
+            "description": "In the morning"
+          },
+          {
+            "label": "Tuesday"
+          }
+        ]
+      },
+      {
+        "type": "reasoning",
+        "text": "The user wants a plan."
+      },
+      {
+        "type": "report",
+        "text": "# Heat pumps\n\nThey move heat.",
+        "title": "Heat pumps"
+      },
+      {
+        "type": "task",
+        "id": "task-1",
+        "name": "claude",
+        "title": "Fix the login"
+      },
+      {
+        "type": "text",
+        "text": "Hé **Ada** 👋"
+      },
+      {
+        "type": "tool",
+        "id": "call-1",
+        "name": "web_search",
+        "status": "done",
+        "summary": "5 results",
+        "durationMs": 1200
+      },
+      {
+        "type": "ui",
+        "id": "show_todo_list",
+        "name": "todo",
+        "spec": "{\"items\":[{\"id\":\"a\",\"text\":\"Pack\",\"status\":\"active\"}]}"
+      }
+    ],
+    "status": "error",
+    "usage": {
+      "inputTokens": 1200,
+      "outputTokens": 340,
+      "costUsd": 0.0125
+    },
+    "error": "The provider stopped answering.",
+    "model": "openrouter/anthropic/claude-opus",
+    "createdAt": 1767225600123,
+    "finishedAt": 1767225604123,
+    "callId": "phone-1"
+  },
+  "chat.message.delta": {
+    "botId": "bot-1",
+    "messageId": "msg-1",
+    "part": 12,
+    "type": "text",
+    "from": 13,
+    "text": " and more"
+  },
+  "chat.run": {
+    "botId": "bot-1",
+    "running": true,
+    "messageId": "msg-1",
+    "paused": true
+  },
+  "llm.changed": {
+    "id": "openrouter"
+  },
+  "policy.pending": {
+    "items": [
+      {
+        "id": "approval-1",
+        "actor": "bot:bot-1",
+        "action": "mcp.tool.call",
+        "resource": "mcp/mail/send",
+        "detail": "Send a mail to Grace",
+        "effect": "write",
+        "fromHint": true,
+        "reason": "Writes need your approval.",
+        "createdAt": 1767225600123,
+        "expiresAt": 1767225900123,
+        "canRemember": true
+      }
+    ]
+  },
+  "policy.resolved": {
+    "id": "approval-1"
+  },
+  "projects.changed": {
+    "projectId": "project-1"
+  },
+  "sandbox.handoff": {
+    "botId": "bot-1",
+    "pending": true,
+    "reason": "Please sign in.",
+    "since": 1767225600123
+  },
+  "settings.changed": {
+    "key": "agents",
+    "value": {
+      "yoloDisabled": true,
+      "aiTitlesDisabled": true,
+      "defaultPermissionMode": "auto",
+      "botYolo": true,
+      "botAutoApprove": true,
+      "botToolAccess": "read",
+      "botTasks": {
+        "harness": "claude",
+        "model": "opus",
+        "reasoning": "auto",
+        "permissionMode": "auto"
+      }
+    }
+  },
+  "worktrees.changed": {
+    "projectId": "project-1"
+  }
+}

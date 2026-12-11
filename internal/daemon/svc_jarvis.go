@@ -142,13 +142,20 @@ func (d *Daemon) jarvisSweep(ctx context.Context) {
 		return
 	}
 	for _, b := range bots {
-		if !b.Config.Jarvis.Enabled {
-			continue
-		}
-		if err := jarvis.CheckGate(d.jarvisGateInput(b.Config)); err != nil {
-			jarvisHost{d}.DisableJarvis(ctx, b.ID, err.Error())
-		}
+		d.jarvisRecheck(ctx, b)
 	}
+}
+
+// jarvisRecheck switches Jarvis off for a bot whose permissions no longer pass the gate, and reports whether they fail.
+func (d *Daemon) jarvisRecheck(ctx context.Context, b chat.Bot) bool {
+	if !b.Config.Jarvis.Enabled {
+		return false
+	}
+	err := jarvis.CheckGate(d.jarvisGateInput(b.Config))
+	if err != nil {
+		jarvisHost{d}.DisableJarvis(ctx, b.ID, err.Error())
+	}
+	return err != nil
 }
 
 // jarvisTools adapts the service to tools.JarvisRuntime; bots may only touch their own rules.

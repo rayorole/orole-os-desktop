@@ -1,0 +1,12 @@
+{
+  "full": {
+    "botId": "bot-1",
+    "pending": true,
+    "reason": "Please sign in.",
+    "since": 1767225600123
+  },
+  "zero": {
+    "botId": "",
+    "pending": false
+  }
+}

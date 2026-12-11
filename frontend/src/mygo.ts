@@ -267,13 +267,15 @@ export interface Bot {
   updatedAt: number;
   /** Derived, not stored: */
   running: boolean;
+  /** Paused is true while the bot's queue is on hold (see RunState.Paused). */
+  paused?: boolean;
   lastMessage?: MessagePreview;
 }
 
 /** BotChange is the chat.bot event payload. */
 export interface BotChange {
   id: string;
-  /** "saved" | "archived" | "cleared" */
+  /** "saved" | "archived" | "restored" | "cleared" */
   action: string;
 }
 

@@ -1,0 +1,28 @@
+{
+  "full": {
+    "id": "approval-1",
+    "actor": "bot:bot-1",
+    "action": "mcp.tool.call",
+    "resource": "mcp/mail/send",
+    "detail": "Send a mail to Grace",
+    "effect": "write",
+    "fromHint": true,
+    "reason": "Writes need your approval.",
+    "createdAt": 1767225600123,
+    "expiresAt": 1767225900123,
+    "canRemember": true
+  },
+  "zero": {
+    "id": "",
+    "actor": "",
+    "action": "",
+    "resource": "",
+    "detail": "",
+    "effect": "",
+    "fromHint": false,
+    "reason": "",
+    "createdAt": 0,
+    "expiresAt": 0,
+    "canRemember": false
+  }
+}

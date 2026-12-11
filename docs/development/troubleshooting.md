@@ -6,7 +6,7 @@ version, credential-store check, WebView2 version and the last log lines.
 | Symptom | Cause / fix |
 |---|---|
 | Status bar says offline; `orole daemon status` says "not running ... cannot find the file specified" | No daemon owns the pipe. `orole daemon start`, or read `logs/daemon.log` for a startup error (database locked, migration failure). |
-| Daemon exits immediately with "listen ...: is another daemon running?" | Another daemon holds the same data dir's pipe. `orole daemon status` to find it; `orole daemon stop`. Distinct data directories are separate instances; relative and absolute paths to the same directory use the same pipe. |
+| Daemon exits immediately with "another daemon is running for this data folder" | Another daemon holds the same data dir's pipe. `orole daemon status` to find it; `orole daemon stop`. Distinct data directories are separate instances; relative and absolute paths to the same directory use the same pipe. |
 | `go build -o build/orole-daemon.exe` fails with "Access is denied" | The old daemon exe is running (Windows locks running images). `orole daemon stop`, or stop `orole-daemon.exe` in Task Manager, then rebuild. |
 | `go tool mygo build` fails copying resources | `build/orole-daemon.exe` missing. Use `./scripts/build.ps1`. |
 | `schtasks /Create /SC ONLOGON ...` returns "Access is denied" | Expected for non-admin users. Orole registers the task from XML scoped to your user; use `orole daemon install`. |

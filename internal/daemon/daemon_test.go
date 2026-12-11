@@ -60,17 +60,3 @@ func TestStatePersistsAcrossDaemonRestart(t *testing.T) {
 		t.Fatalf("settings: %v %v", settings, err)
 	}
 }
-
-func TestSecondDaemonRefusesToStart(t *testing.T) {
-	dir := t.TempDir()
-	stop := start(t, dir)
-	defer stop()
-	d2, err := daemon.New(t.TempDir(), slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	d2.Endpoint = control.NewClientEndpoint(dir) // contend for the first daemon's endpoint
-	if err := d2.Run(context.Background()); err == nil {
-		t.Fatal("second daemon on the same endpoint must fail")
-	}
-}

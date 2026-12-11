@@ -6,8 +6,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -41,6 +43,9 @@ import (
 	"github.com/rayorole/orole-os-desktop/internal/terminals"
 	"github.com/rayorole/orole-os-desktop/migrations"
 )
+
+// ErrRunning means that another daemon already serves the data folder.
+var ErrRunning = errors.New("another daemon is running for this data folder")
 
 // Daemon is the long-lived background controller.
 type Daemon struct {
@@ -106,31 +111,45 @@ type Daemon struct {
 	gatewayExe string
 	hub        *skills.Hub // skills.sh catalogue and installer (svc_skills.go)
 	syncMu     sync.Mutex  // serializes native skill/MCP-config syncs
-	// Agents runs coding-agent sessions; agentsStart runs once this daemon owns the IPC
-	// endpoint (crash recovery must not run in a refused second daemon), agentsShutdown on exit.
+	// Agents runs coding-agent sessions; agentsStart runs crash recovery when Run starts, agentsShutdown on exit.
 	Agents                      *agents.Manager
 	agentsStart, agentsShutdown func()
 	gh                          *ghService  // GitHub service; agents publish through its client
 	notices                     *appNotices // reports tasks, bots, flows and approvals to the notification center
 	Token                       string
 	Endpoint                    string
+	ln                          net.Listener // held from New until cleanup, so one daemon uses the data folder
 	started                     time.Time
 	stop                        chan struct{}
 	stopOnce                    sync.Once
 }
 
-// New opens state and registers services. Call Run to serve.
+// New takes the endpoint, opens state and registers services. Clients that connect now wait until Run serves them.
+// It returns ErrRunning, without touching the database or the token file, when another daemon holds the endpoint.
 func New(dataDir string, log *slog.Logger) (*Daemon, error) {
-	db, err := database.Open(filepath.Join(dataDir, "orole.db"), migrations.FS)
-	if err != nil {
-		return nil, fmt.Errorf("database: %w", err)
-	}
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
 		return nil, err
 	}
-	d := &Daemon{DataDir: dataDir, Log: log, DB: db, Token: hex.EncodeToString(buf), started: time.Now(), stop: make(chan struct{})}
+	d := &Daemon{DataDir: dataDir, Log: log, Token: hex.EncodeToString(buf), started: time.Now(), stop: make(chan struct{})}
 	d.Endpoint = ipc.Endpoint(dataDir)
+	ln, err := ipc.Listen(d.Endpoint)
+	if errors.Is(err, ipc.ErrInUse) {
+		return nil, fmt.Errorf("%w: %w", ErrRunning, err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("listen %s: %w", d.Endpoint, err)
+	}
+	d.ln = ln
+	// Readable by this user only.
+	if err := os.WriteFile(api.TokenPath(dataDir), []byte(d.Token), 0o600); err != nil {
+		d.release()
+		return nil, fmt.Errorf("token: %w", err)
+	}
+	if d.DB, err = database.Open(filepath.Join(dataDir, "orole.db"), migrations.FS); err != nil {
+		d.release()
+		return nil, fmt.Errorf("database: %w", err)
+	}
 	d.IPC = ipc.NewServer(d.Token, oroleos.Version, os.Getpid(), log)
 	d.Terminals = terminals.NewManager(terminals.NewBackend(), termSink{d})
 	d.Events = events.NewBus()
@@ -140,33 +159,9 @@ func New(dataDir string, log *slog.Logger) (*Daemon, error) {
 
 // Run serves IPC until ctx is done or shutdown is requested.
 func (d *Daemon) Run(ctx context.Context) error {
-	ln, err := ipc.Listen(d.Endpoint)
-	if err != nil {
-		if d.Jarvis != nil {
-			d.Jarvis.Close()
-		}
-		if d.ChatMemory != nil {
-			d.ChatMemory.Close()
-		}
-		if d.Chat != nil {
-			d.Chat.Close() // releases the chat storage root so the data directory can be removed
-		}
-		d.notices.close()
-		d.Terminals.Shutdown()
-		if d.Dictation != nil {
-			d.Dictation.Close()
-		}
-		d.DB.Close()
-		return fmt.Errorf("listen %s (is another daemon running?): %w", d.Endpoint, err)
-	}
-	// Token is written only after we own the endpoint, readable by this user only.
-	if err := os.WriteFile(api.TokenPath(d.DataDir), []byte(d.Token), 0o600); err != nil {
-		ln.Close()
-		return err
-	}
 	if d.MCP != nil {
 		if err := d.MCP.Start(ctx); err != nil {
-			d.cleanup(ln)
+			d.cleanup()
 			return fmt.Errorf("mcp: %w", err)
 		}
 	}
@@ -174,11 +169,11 @@ func (d *Daemon) Run(ctx context.Context) error {
 		d.agentsStart()
 	}
 	if d.sandboxStart != nil {
-		d.sandboxStart() // deletes computers of archived bots: only once this daemon owns the endpoint
+		d.sandboxStart() // deletes computers of archived bots
 	}
 	if d.Automations != nil {
 		if err := d.Automations.Start(ctx); err != nil {
-			d.cleanup(ln)
+			d.cleanup()
 			return fmt.Errorf("automations: %w", err)
 		}
 	}
@@ -188,20 +183,28 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.notices.reconcile()
 	d.Log.Info("daemon listening", "endpoint", d.Endpoint, "version", oroleos.Version, "pid", os.Getpid(), "go", runtime.Version())
 	errc := make(chan error, 1)
-	go func() { errc <- d.IPC.Serve(ln) }()
+	go func() { errc <- d.IPC.Serve(d.ln) }()
 	select {
 	case <-ctx.Done():
 	case <-d.stop:
 	case err := <-errc:
-		d.cleanup(ln)
+		d.cleanup()
 		return err
 	}
-	d.cleanup(ln)
+	d.cleanup()
 	return nil
 }
 
-func (d *Daemon) cleanup(ln interface{ Close() error }) {
-	ln.Close()
+// release gives up the endpoint. The token file goes first: after that a new daemon may write its own.
+func (d *Daemon) release() {
+	if token, err := api.ReadToken(d.DataDir); err == nil && token == d.Token {
+		os.Remove(api.TokenPath(d.DataDir))
+	}
+	d.ln.Close()
+}
+
+func (d *Daemon) cleanup() {
+	d.release()
 	d.IPC.CloseAll()
 	if d.Automations != nil {
 		d.Automations.Close()
@@ -236,7 +239,6 @@ func (d *Daemon) cleanup(ln interface{ Close() error }) {
 		d.Dictation.Close() // stops downloads and the speech engine helper
 	}
 	d.Terminals.Shutdown()
-	os.Remove(api.TokenPath(d.DataDir))
 	d.DB.Close()
 	d.Log.Info("daemon stopped")
 }

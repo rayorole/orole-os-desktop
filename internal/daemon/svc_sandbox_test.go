@@ -3,6 +3,7 @@ package daemon_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,6 +14,7 @@ import (
 	"github.com/rayorole/orole-os-desktop/internal/chat"
 	"github.com/rayorole/orole-os-desktop/internal/daemon"
 	"github.com/rayorole/orole-os-desktop/internal/daemon/control"
+	"github.com/rayorole/orole-os-desktop/internal/ipc"
 	"github.com/rayorole/orole-os-desktop/internal/sandbox"
 )
 
@@ -149,6 +151,68 @@ func TestArchivingABotDeletesItsComputer(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitComputerGone(t, db, overlay, bot.ID) // the delete runs in the background
+}
+
+// A delete that failed on archive must not bring the old computer back with the bot.
+func TestRestoringABotDeletesWhatIsLeftOfItsComputer(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("OROLE_HOME", dir)
+	defer daemon.UseMemoryLLMCredentials()()
+	stop := start(t, dir)
+	defer stop()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	c := control.NewClient(dir, "sandbox-restore-test")
+	if err := c.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	db, err := sql.Open("sqlite", filepath.Join(dir, "orole.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	var bot chat.Bot
+	if err := c.Call(ctx, "chat.bots.save", chat.BotInput{Name: "Computer user"}, &bot); err != nil {
+		t.Fatal(err)
+	}
+	ref := chat.BotRef{ID: bot.ID}
+	// A folder with a file in it stands for a disk that cannot be removed.
+	overlay := sandbox.Paths{Root: filepath.Join(dir, "sandbox")}.Overlay(bot.ID)
+	if err := os.MkdirAll(filepath.Join(overlay, "in use"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Call(ctx, "chat.bots.archive", ref, nil); err != nil {
+		t.Fatal(err)
+	}
+	var ie *ipc.Error
+	if err := c.Call(ctx, "chat.bots.restore", ref, nil); !errors.As(err, &ie) || ie.Code != "conflict" {
+		t.Fatalf("restore with the old disk still there: %v", err)
+	}
+	var archived []chat.Bot
+	if err := c.Call(ctx, "chat.bots.archived", struct{}{}, &archived); err != nil || len(archived) != 1 {
+		t.Fatalf("a refused bot must stay archived: %+v %v", archived, err)
+	}
+
+	if err := os.Remove(filepath.Join(overlay, "in use")); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Call(ctx, "chat.bots.restore", ref, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(overlay); !os.IsNotExist(err) {
+		t.Fatalf("the old disk is still there: %v", err)
+	}
+
+	// The computer of a bot that is already back is not touched.
+	putComputer(t, db, sandbox.Paths{Root: filepath.Join(dir, "sandbox")}, bot.ID, true)
+	if err := c.Call(ctx, "chat.bots.restore", ref, nil); !errors.As(err, &ie) || ie.Code != ipc.CodeNotFound {
+		t.Fatalf("restore of an active bot: %v", err)
+	}
+	if _, err := os.Stat(overlay); err != nil {
+		t.Fatalf("an active bot lost its computer: %v", err)
+	}
 }
 
 // waitComputerGone waits until botID has neither an overlay file nor a sandboxes row.
